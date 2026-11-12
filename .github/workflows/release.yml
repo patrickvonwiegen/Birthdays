@@ -1,0 +1,67 @@
+name: Auto Release Birthdays
+
+on:
+  push:
+    branches:
+      - main
+      - 'release/*'
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Get Version
+        id: get_version
+        run: |
+          VERSION=$(jq -r .version custom_components/birthdays/manifest.json)
+          echo "VERSION=$VERSION" >> $GITHUB_ENV
+
+      - name: Determine Release Info
+        id: release_info
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
+            TAG="v${VERSION}"
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              echo "::error::Release $TAG already exists on main. Releases are not overwritten."
+              exit 1
+            fi
+            echo "TYPE=stable" >> $GITHUB_ENV
+            echo "TAG=$TAG" >> $GITHUB_ENV
+            echo "TITLE=Birthdays $TAG" >> $GITHUB_ENV
+            echo "PRERELEASE=false" >> $GITHUB_ENV
+          elif [[ "${{ github.ref }}" == refs/heads/release/* ]]; then
+            TAG="v${VERSION}-beta"
+            echo "TYPE=beta" >> $GITHUB_ENV
+            echo "TAG=$TAG" >> $GITHUB_ENV
+            echo "TITLE=Birthdays $TAG" >> $GITHUB_ENV
+            echo "PRERELEASE=true" >> $GITHUB_ENV
+          else
+            echo "TYPE=unknown" >> $GITHUB_ENV
+            exit 1
+          fi
+
+      - name: Prepare Assets
+        run: |
+          cd custom_components/birthdays
+          zip -r ../../birthdays.zip .
+          cd ../..
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$TAG" \
+            birthdays.zip \
+            --title "$TITLE" \
+            --generate-notes \
+            --prerelease=$PRERELEASE
+

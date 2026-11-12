@@ -1,0 +1,212 @@
+add_birthday:
+  name: Add birthday
+  description: Adds a new birthday to be tracked by the integration.
+  fields:
+    first_name:
+      name: First name
+      description: The first name of the person.
+      required: true
+      example: "Max"
+      selector:
+        text:
+    last_name:
+      name: Last name
+      description: The last name of the person.
+      required: false
+      example: "Mustermann"
+      selector:
+        text:
+    day:
+      name: Day
+      description: Day of the month of the birthday (1-31).
+      required: true
+      example: 15
+      selector:
+        number:
+          min: 1
+          max: 31
+          mode: box
+    month:
+      name: Month
+      description: Month of the birthday (1-12).
+      required: true
+      example: 7
+      selector:
+        number:
+          min: 1
+          max: 12
+          mode: box
+    year:
+      name: Birth year (Optional)
+      description: The year the person was born (enables age calculation).
+      required: false
+      example: 1990
+      selector:
+        number:
+          min: 1900
+          max: 2100
+          mode: box
+    is_important:
+      name: Important
+      description: Mark this birthday as especially important.
+      required: false
+      default: false
+      selector:
+        boolean:
+    gift_needed:
+      name: Gift needed
+      description: Whether a gift still needs to be obtained.
+      required: false
+      default: false
+      selector:
+        boolean:
+    notes:
+      name: Notes / Gift ideas
+      description: Additional notes or gift ideas.
+      required: false
+      example: "Likes science fiction books"
+      selector:
+        text:
+
+update_birthday:
+  name: Update birthday
+  description: Updates an existing birthday by ID or name.
+  fields:
+    birthday_id:
+      name: Birthday ID
+      description: The unique ID of the birthday entry (optional if matching by name).
+      required: false
+      example: "b1f80d76-8874-45aa-9c10-fa9d9976bbbb"
+      selector:
+        text:
+    first_name:
+      name: Current first name
+      description: The current first name (used to find entry if birthday_id is not provided).
+      required: false
+      example: "Max"
+      selector:
+        text:
+    last_name:
+      name: Current last name
+      description: The current last name.
+      required: false
+      example: "Mustermann"
+      selector:
+        text:
+    new_first_name:
+      name: New first name
+      description: Updated first name.
+      required: false
+      selector:
+        text:
+    new_last_name:
+      name: New last name
+      description: Updated last name.
+      required: false
+      selector:
+        text:
+    day:
+      name: Day
+      description: Updated day of the month (1-31).
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 31
+          mode: box
+    month:
+      name: Month
+      description: Updated month (1-12).
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 12
+          mode: box
+    year:
+      name: Birth year
+      description: Updated birth year.
+      required: false
+      selector:
+        number:
+          min: 1900
+          max: 2100
+          mode: box
+    is_important:
+      name: Important
+      description: Updated important status.
+      required: false
+      selector:
+        boolean:
+    gift_needed:
+      name: Gift needed
+      description: Updated gift needed status.
+      required: false
+      selector:
+        boolean:
+    notes:
+      name: Notes / Gift ideas
+      description: Updated notes or gift ideas.
+      required: false
+      selector:
+        text:
+
+delete_birthday:
+  name: Delete birthday
+  description: Deletes a tracked birthday entry by ID or name.
+  fields:
+    birthday_id:
+      name: Birthday ID
+      description: The ID of the entry to remove.
+      required: false
+      selector:
+        text:
+    first_name:
+      name: First name
+      description: The first name of the entry to remove (if birthday_id is omitted).
+      required: false
+      selector:
+        text:
+    last_name:
+      name: Last name
+      description: The last name of the entry to remove.
+      required: false
+      selector:
+        text:
+
+import_birthdays:
+  name: Import birthdays
+  description: Imports birthdays from CSV or iCal content.
+  fields:
+    data:
+      name: Data
+      description: The raw CSV or iCal (.ics) string to import.
+      required: true
+      selector:
+        text:
+          multiline: true
+    format:
+      name: Format
+      description: The format of the provided data.
+      required: false
+      default: "csv"
+      selector:
+        select:
+          options:
+            - label: CSV
+              value: csv
+            - label: iCal (.ics)
+              value: ical
+    merge_mode:
+      name: Merge mode
+      description: Whether to append to existing birthdays or overwrite all.
+      required: false
+      default: "merge"
+      selector:
+        select:
+          options:
+            - label: Merge
+              value: merge
+            - label: Replace
+              value: replace
+

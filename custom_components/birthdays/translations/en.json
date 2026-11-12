@@ -1,0 +1,127 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Birthdays",
+        "description": "Set up the Birthdays integration to manage birthdays, countdowns, milestones, and gifts."
+      },
+      "add_entry": {
+        "title": "Add Birthday",
+        "description": "",
+        "data": {
+          "first_name": "First Name",
+          "last_name": "Last Name",
+          "day": "Day",
+          "month": "Month",
+          "year": "Birth Year",
+          "is_important": "Important",
+          "gift_needed": "Gift Needed",
+          "notes": "Notes / Gift Ideas"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Only a single instance of Birthdays is allowed.",
+      "birthday_added": "Birthday for {name} was successfully added!"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Birthdays Options",
+        "menu_options": {
+          "settings": "General Settings",
+          "add_birthday": "Add Birthday",
+          "import_csv": "Import Birthdays (CSV)",
+          "import_ical": "Import Birthdays (iCal / .ics)",
+          "export": "Export Birthdays"
+        }
+      },
+      "settings": {
+        "title": "General Settings",
+        "data": {
+          "upcoming_days": "Upcoming birthdays threshold (days)",
+          "color_today": "Color: Today (Hex Code)",
+          "color_upcoming": "Color: Upcoming (Hex Code)",
+          "special_milestones": "Special milestone ages (e.g. 18, 20, 25, 30, 40...)",
+          "include_schnapszahl": "Include Schnapszahlen (11, 22, 33...) as special"
+        }
+      },
+      "add_birthday": {
+        "title": "Add Birthday",
+        "data": {
+          "first_name": "First Name",
+          "last_name": "Last Name",
+          "day": "Day",
+          "month": "Month",
+          "year": "Birth Year",
+          "is_important": "Important",
+          "gift_needed": "Gift Needed",
+          "notes": "Notes / Gift Ideas"
+        }
+      },
+      "import_csv": {
+        "title": "Import Birthdays from CSV",
+        "data": {
+          "csv_data": "CSV Text Data",
+          "merge_mode": "Import Mode"
+        }
+      },
+      "import_ical": {
+        "title": "Import Birthdays from iCal (.ics)",
+        "data": {
+          "ical_data": "iCal (.ics) Text Data",
+          "merge_mode": "Import Mode"
+        }
+      },
+      "export": {
+        "title": "Export Birthdays",
+        "description": "Currently tracking {total} birthdays. You can copy the CSV content below.",
+        "data": {
+          "exported_csv": "CSV Data"
+        }
+      }
+    },
+    "error": {
+      "empty_data": "Please provide data to import.",
+      "no_valid_entries": "No valid birthday entries found.",
+      "import_failed": "Failed to import birthdays."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "all_birthdays": {
+        "name": "Total Birthdays"
+      },
+      "upcoming_birthdays": {
+        "name": "Upcoming Birthdays"
+      },
+      "todays_birthdays": {
+        "name": "Today's Birthdays"
+      }
+    },
+    "calendar": {
+      "calendar": {
+        "name": "Birthdays"
+      }
+    }
+  },
+  "services": {
+    "add_birthday": {
+      "name": "Add Birthday",
+      "description": "Adds a new birthday entry."
+    },
+    "update_birthday": {
+      "name": "Update Birthday",
+      "description": "Updates an existing birthday entry."
+    },
+    "delete_birthday": {
+      "name": "Delete Birthday",
+      "description": "Deletes a birthday entry."
+    },
+    "import_birthdays": {
+      "name": "Import Birthdays",
+      "description": "Imports birthdays from CSV or iCal content."
+    }
+  }
+}
