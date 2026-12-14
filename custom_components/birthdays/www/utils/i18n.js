@@ -1,6 +1,8 @@
-const _v = Date.now();
-const { en } = await import(`../translations/en.js?v=${_v}`);
-const { de } = await import(`../translations/de.js?v=${_v}`);
+const _v = new URLSearchParams(import.meta.url.split('?')[1]).get('v') || Date.now();
+const [{ en }, { de }] = await Promise.all([
+  import(`../translations/en.js?v=${_v}`),
+  import(`../translations/de.js?v=${_v}`),
+]);
 
 const TRANSLATIONS = { en, de };
 

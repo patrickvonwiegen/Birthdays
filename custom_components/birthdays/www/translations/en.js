@@ -55,8 +55,25 @@ export const en = {
     card_editor_title: "Card Title",
     card_editor_show_add: "Show Add button",
     card_editor_show_search: "Show Search button",
-    card_editor_days: "Upcoming threshold (days)",
-    card_editor_default_filters: "Default startup filters"
+    card_editor_show_edit: "Show Edit icon",
+    card_editor_filter_by: "Filter by",
+    card_editor_filter_placeholder: "today, upcoming",
+    card_editor_filter_helper: "Options: today, upcoming, days[N] (next N days, e.g. days[2]), gift, vip, special, all – Combine with , (OR) or + (AND) – Exclude with ! (e.g. days[14] + !gift)",
+    card_editor_show_header: "Show header",
+    card_editor_show_add_button: "Show add button",
+    card_editor_max_items: "Maximum number of items",
+    timeline_title: "Birthday Timeline",
+    timeline_today: "Today",
+    timeline_tomorrow: "Tomorrow",
+    timeline_day_after_tomorrow: "In 2 days",
+    timeline_in_days: "In {days} d",
+    timeline_years: "{age} years",
+    timeline_empty: "No upcoming birthdays in selected range",
+    invalid_day: "Invalid",
+    notes_placeholder: "e.g. Book voucher, perfume...",
+    click_to_complete_gift: "Click to mark gift as obtained",
+    error_saving: "Error saving birthday",
+    error_deleting: "Error deleting birthday"
   }
 };
 

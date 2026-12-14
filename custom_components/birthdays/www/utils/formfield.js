@@ -51,9 +51,6 @@ export function renderSwitch({
     configValue ? `configValue="${configValue}"` : ''
   ].filter(Boolean).join(' ');
 
-  if (typeof customElements !== 'undefined' && customElements.get('ha-formfield')) {
-    return `<ha-formfield label="${label}"><ha-switch ${attrs}></ha-switch></ha-formfield>`;
-  }
-  return `<ha-switch ${attrs}>${label}</ha-switch>`;
+  return `<label class="birthdays-switch-row" style="display:flex;align-items:center;justify-content:flex-start;gap:12px;width:100%;margin:0;padding:2px 0;text-align:left;cursor:pointer;user-select:none;"><ha-switch ${attrs} style="flex-shrink:0;margin:0;"></ha-switch><span>${label}</span></label>`;
 }
 

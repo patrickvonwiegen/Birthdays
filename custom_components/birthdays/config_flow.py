@@ -14,42 +14,55 @@ from homeassistant.helpers import selector
 
 from .birthday_helper import (
     export_birthdays_to_csv,
+    hex_to_rgb,
     parse_csv_birthdays,
     parse_ical_birthdays,
+    rgb_to_hex,
 )
 from .const import (
+    COLOR_SETTING_SPECS,
+    CONF_COLOR_NORMAL,
+    CONF_COLOR_NORMAL_DARK,
+    CONF_COLOR_NORMAL_LIGHT,
     CONF_COLOR_TODAY,
+    CONF_COLOR_TODAY_DARK,
+    CONF_COLOR_TODAY_LIGHT,
     CONF_COLOR_UPCOMING,
-    CONF_INCLUDE_SCHNAPSZAHL,
+    CONF_COLOR_UPCOMING_DARK,
+    CONF_COLOR_UPCOMING_LIGHT,
     CONF_SPECIAL_MILESTONES,
+    CONF_TRANSPARENCY_NORMAL_DARK,
+    CONF_TRANSPARENCY_NORMAL_LIGHT,
+    CONF_TRANSPARENCY_TODAY_DARK,
+    CONF_TRANSPARENCY_TODAY_LIGHT,
+    CONF_TRANSPARENCY_UPCOMING_DARK,
+    CONF_TRANSPARENCY_UPCOMING_LIGHT,
     CONF_UPCOMING_DAYS,
-    DEFAULT_COLOR_TODAY,
-    DEFAULT_COLOR_UPCOMING,
-    DEFAULT_INCLUDE_SCHNAPSZAHL,
     DEFAULT_SPECIAL_MILESTONES,
+    DEFAULT_TRANSPARENCY,
     DEFAULT_UPCOMING_DAYS,
     DOMAIN,
     EVENT_BIRTHDAY_ADDED,
     EVENT_BIRTHDAYS_UPDATED,
+    TRANSPARENCY_SETTING_DEFAULTS,
+    TRANSPARENCY_SETTING_KEYS,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
 
-MONTH_OPTIONS = [
-    {"value": "1", "label": "1 - Januar"},
-    {"value": "2", "label": "2 - Februar"},
-    {"value": "3", "label": "3 - März"},
-    {"value": "4", "label": "4 - April"},
-    {"value": "5", "label": "5 - Mai"},
-    {"value": "6", "label": "6 - Juni"},
-    {"value": "7", "label": "7 - Juli"},
-    {"value": "8", "label": "8 - August"},
-    {"value": "9", "label": "9 - September"},
-    {"value": "10", "label": "10 - Oktober"},
-    {"value": "11", "label": "11 - November"},
-    {"value": "12", "label": "12 - Dezember"},
-]
+MONTH_OPTIONS = [str(i) for i in range(1, 13)]
+
+
+def _merge_mode_selector() -> selector.SelectSelector:
+    """Return a localized dropdown selector for CSV/iCal import merge mode."""
+    return selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=["merge", "replace"],
+            mode=selector.SelectSelectorMode.DROPDOWN,
+            translation_key="merge_mode",
+        )
+    )
 
 
 def _birthday_form_schema(defaults: dict[str, Any] | None = None) -> vol.Schema:
@@ -71,6 +84,7 @@ def _birthday_form_schema(defaults: dict[str, Any] | None = None) -> vol.Schema:
             selector.SelectSelectorConfig(
                 options=MONTH_OPTIONS,
                 mode=selector.SelectSelectorMode.DROPDOWN,
+                translation_key="month",
             )
         ),
     }
@@ -78,11 +92,11 @@ def _birthday_form_schema(defaults: dict[str, Any] | None = None) -> vol.Schema:
     year_val = defaults.get("year")
     if year_val:
         schema_dict[vol.Optional("year", default=int(year_val))] = selector.NumberSelector(
-            selector.NumberSelectorConfig(min=1900, max=2100, mode=selector.NumberSelectorMode.BOX)
+            selector.NumberSelectorConfig(min=1800, max=2100, mode=selector.NumberSelectorMode.BOX)
         )
     else:
         schema_dict[vol.Optional("year")] = selector.NumberSelector(
-            selector.NumberSelectorConfig(min=1900, max=2100, mode=selector.NumberSelectorMode.BOX)
+            selector.NumberSelectorConfig(min=1800, max=2100, mode=selector.NumberSelectorMode.BOX)
         )
 
     schema_dict[vol.Optional("is_important", default=defaults.get("is_important", False))] = (
@@ -96,6 +110,35 @@ def _birthday_form_schema(defaults: dict[str, Any] | None = None) -> vol.Schema:
     )
 
     return vol.Schema(schema_dict)
+
+
+async def _save_new_birthday_entry(hass: Any, user_input: dict[str, Any]) -> str:
+    """Create and persist a new birthday entry from a config/options flow submission."""
+    first_name = (user_input.get("first_name") or "").strip()
+    last_name = (user_input.get("last_name") or "").strip()
+    notes = (user_input.get("notes") or "").strip()
+    year_raw = user_input.get("year")
+
+    domain_data = hass.data.get(DOMAIN)
+    if domain_data:
+        b_id = str(uuid.uuid4())
+        entry = {
+            "id": b_id,
+            "first_name": first_name,
+            "last_name": last_name,
+            "day": int(user_input["day"]),
+            "month": int(user_input["month"]),
+            "year": int(year_raw) if year_raw not in (None, "") else None,
+            "is_important": bool(user_input.get("is_important", False)),
+            "gift_needed": bool(user_input.get("gift_needed", False)),
+            "notes": notes,
+        }
+        domain_data["birthdays"][b_id] = entry
+        await domain_data["store"].async_save(list(domain_data["birthdays"].values()))
+        hass.bus.async_fire(EVENT_BIRTHDAY_ADDED, {"birthday": entry})
+        hass.bus.async_fire(EVENT_BIRTHDAYS_UPDATED)
+
+    return f"{first_name} {last_name}".strip()
 
 
 class BirthdaysConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -125,30 +168,11 @@ class BirthdaysConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            first_name = user_input.get("first_name", "").strip()
+            first_name = (user_input.get("first_name") or "").strip()
             if not first_name:
                 errors["first_name"] = "required"
             else:
-                domain_data = self.hass.data.get(DOMAIN)
-                if domain_data:
-                    b_id = str(uuid.uuid4())
-                    entry = {
-                        "id": b_id,
-                        "first_name": first_name,
-                        "last_name": user_input.get("last_name", "").strip(),
-                        "day": int(user_input["day"]),
-                        "month": int(user_input["month"]),
-                        "year": int(user_input["year"]) if user_input.get("year") else None,
-                        "is_important": bool(user_input.get("is_important", False)),
-                        "gift_needed": bool(user_input.get("gift_needed", False)),
-                        "notes": user_input.get("notes", "").strip(),
-                    }
-                    domain_data["birthdays"][b_id] = entry
-                    await domain_data["store"].async_save(list(domain_data["birthdays"].values()))
-                    self.hass.bus.async_fire(EVENT_BIRTHDAY_ADDED, {"birthday": entry})
-                    self.hass.bus.async_fire(EVENT_BIRTHDAYS_UPDATED)
-
-                full_name = f"{first_name} {user_input.get('last_name', '')}".strip()
+                full_name = await _save_new_birthday_entry(self.hass, user_input)
                 return self.async_abort(
                     reason="birthday_added",
                     description_placeholders={"name": full_name},
@@ -187,37 +211,117 @@ class BirthdaysOptionsFlowHandler(config_entries.OptionsFlow):
         )
 
     async def async_step_settings(self, user_input: dict[str, Any] | None = None) -> FlowResult:
-        """Manage general display and milestone options."""
+        """Manage general display, Light/Dark colors with transparency sliders, and milestones."""
         options = dict(self.config_entry.options)
 
         if user_input is not None:
-            options.update(user_input)
+            updated = dict(user_input)
+            for key, (default_hex, _) in COLOR_SETTING_SPECS.items():
+                if key in updated:
+                    updated[key] = rgb_to_hex(updated[key], default_hex)
+            for key in TRANSPARENCY_SETTING_KEYS:
+                if key in updated:
+                    updated[key] = max(0, min(100, int(round(float(updated[key])))))
+            if CONF_COLOR_TODAY_LIGHT in updated:
+                updated[CONF_COLOR_TODAY] = updated[CONF_COLOR_TODAY_LIGHT]
+            if CONF_COLOR_UPCOMING_LIGHT in updated:
+                updated[CONF_COLOR_UPCOMING] = updated[CONF_COLOR_UPCOMING_LIGHT]
+            if CONF_COLOR_NORMAL_LIGHT in updated:
+                updated[CONF_COLOR_NORMAL] = updated[CONF_COLOR_NORMAL_LIGHT]
+
+            options.update(updated)
             if DOMAIN in self.hass.data and "settings" in self.hass.data[DOMAIN]:
                 self.hass.data[DOMAIN]["settings"].update(options)
             self.hass.bus.async_fire(EVENT_BIRTHDAYS_UPDATED)
             return self.async_create_entry(title="", data=options)
 
+        def _default_rgb(key: str) -> list[int]:
+            default_hex, fallback_key = COLOR_SETTING_SPECS[key]
+            raw_val = options.get(key)
+            if raw_val is None and fallback_key:
+                raw_val = options.get(fallback_key)
+            return hex_to_rgb(raw_val or default_hex, hex_to_rgb(default_hex, [244, 67, 54]))
+
+        def _default_transp(key: str) -> int:
+            fallback = TRANSPARENCY_SETTING_DEFAULTS.get(key, DEFAULT_TRANSPARENCY)
+            raw_val = options.get(key, fallback)
+            try:
+                return max(0, min(100, int(round(float(raw_val)))))
+            except (ValueError, TypeError):
+                return fallback
+
+        def _transp_slider() -> selector.NumberSelector:
+            return selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0,
+                    max=100,
+                    step=1,
+                    unit_of_measurement="%",
+                    mode=selector.NumberSelectorMode.SLIDER,
+                )
+            )
+
         schema = vol.Schema({
             vol.Optional(
                 CONF_UPCOMING_DAYS,
                 default=options.get(CONF_UPCOMING_DAYS, DEFAULT_UPCOMING_DAYS),
-            ): vol.All(vol.Coerce(int), vol.Range(min=1, max=365)),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(min=1, max=365, mode=selector.NumberSelectorMode.BOX)
+            ),
             vol.Optional(
-                CONF_COLOR_TODAY,
-                default=options.get(CONF_COLOR_TODAY, DEFAULT_COLOR_TODAY),
-            ): str,
+                CONF_COLOR_TODAY_LIGHT,
+                default=_default_rgb(CONF_COLOR_TODAY_LIGHT),
+            ): selector.ColorRGBSelector(),
             vol.Optional(
-                CONF_COLOR_UPCOMING,
-                default=options.get(CONF_COLOR_UPCOMING, DEFAULT_COLOR_UPCOMING),
-            ): str,
+                CONF_TRANSPARENCY_TODAY_LIGHT,
+                default=_default_transp(CONF_TRANSPARENCY_TODAY_LIGHT),
+            ): _transp_slider(),
+            vol.Optional(
+                CONF_COLOR_UPCOMING_LIGHT,
+                default=_default_rgb(CONF_COLOR_UPCOMING_LIGHT),
+            ): selector.ColorRGBSelector(),
+            vol.Optional(
+                CONF_TRANSPARENCY_UPCOMING_LIGHT,
+                default=_default_transp(CONF_TRANSPARENCY_UPCOMING_LIGHT),
+            ): _transp_slider(),
+            vol.Optional(
+                CONF_COLOR_NORMAL_LIGHT,
+                default=_default_rgb(CONF_COLOR_NORMAL_LIGHT),
+            ): selector.ColorRGBSelector(),
+            vol.Optional(
+                CONF_TRANSPARENCY_NORMAL_LIGHT,
+                default=_default_transp(CONF_TRANSPARENCY_NORMAL_LIGHT),
+            ): _transp_slider(),
+            vol.Optional(
+                CONF_COLOR_TODAY_DARK,
+                default=_default_rgb(CONF_COLOR_TODAY_DARK),
+            ): selector.ColorRGBSelector(),
+            vol.Optional(
+                CONF_TRANSPARENCY_TODAY_DARK,
+                default=_default_transp(CONF_TRANSPARENCY_TODAY_DARK),
+            ): _transp_slider(),
+            vol.Optional(
+                CONF_COLOR_UPCOMING_DARK,
+                default=_default_rgb(CONF_COLOR_UPCOMING_DARK),
+            ): selector.ColorRGBSelector(),
+            vol.Optional(
+                CONF_TRANSPARENCY_UPCOMING_DARK,
+                default=_default_transp(CONF_TRANSPARENCY_UPCOMING_DARK),
+            ): _transp_slider(),
+            vol.Optional(
+                CONF_COLOR_NORMAL_DARK,
+                default=_default_rgb(CONF_COLOR_NORMAL_DARK),
+            ): selector.ColorRGBSelector(),
+            vol.Optional(
+                CONF_TRANSPARENCY_NORMAL_DARK,
+                default=_default_transp(CONF_TRANSPARENCY_NORMAL_DARK),
+            ): _transp_slider(),
             vol.Optional(
                 CONF_SPECIAL_MILESTONES,
                 default=options.get(CONF_SPECIAL_MILESTONES, DEFAULT_SPECIAL_MILESTONES),
-            ): str,
-            vol.Optional(
-                CONF_INCLUDE_SCHNAPSZAHL,
-                default=options.get(CONF_INCLUDE_SCHNAPSZAHL, DEFAULT_INCLUDE_SCHNAPSZAHL),
-            ): bool,
+            ): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.TEXT)
+            ),
         })
 
         return self.async_show_form(step_id="settings", data_schema=schema)
@@ -227,29 +331,11 @@ class BirthdaysOptionsFlowHandler(config_entries.OptionsFlow):
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            first_name = user_input.get("first_name", "").strip()
+            first_name = (user_input.get("first_name") or "").strip()
             if not first_name:
                 errors["first_name"] = "required"
             else:
-                domain_data = self.hass.data.get(DOMAIN)
-                if domain_data:
-                    b_id = str(uuid.uuid4())
-                    entry = {
-                        "id": b_id,
-                        "first_name": first_name,
-                        "last_name": user_input.get("last_name", "").strip(),
-                        "day": int(user_input["day"]),
-                        "month": int(user_input["month"]),
-                        "year": int(user_input["year"]) if user_input.get("year") else None,
-                        "is_important": bool(user_input.get("is_important", False)),
-                        "gift_needed": bool(user_input.get("gift_needed", False)),
-                        "notes": user_input.get("notes", "").strip(),
-                    }
-                    domain_data["birthdays"][b_id] = entry
-                    await domain_data["store"].async_save(list(domain_data["birthdays"].values()))
-                    self.hass.bus.async_fire(EVENT_BIRTHDAY_ADDED, {"birthday": entry})
-                    self.hass.bus.async_fire(EVENT_BIRTHDAYS_UPDATED)
-
+                await _save_new_birthday_entry(self.hass, user_input)
                 return self.async_create_entry(title="", data=self.config_entry.options)
 
         return self.async_show_form(
@@ -287,15 +373,7 @@ class BirthdaysOptionsFlowHandler(config_entries.OptionsFlow):
             vol.Required("csv_data"): selector.TextSelector(
                 selector.TextSelectorConfig(multiline=True)
             ),
-            vol.Required("merge_mode", default="merge"): selector.SelectSelector(
-                selector.SelectSelectorConfig(
-                    options=[
-                        {"value": "merge", "label": "Merge (keep existing)"},
-                        {"value": "replace", "label": "Replace (overwrite all)"},
-                    ],
-                    mode=selector.SelectSelectorMode.DROPDOWN,
-                )
-            ),
+            vol.Required("merge_mode", default="merge"): _merge_mode_selector(),
         })
 
         return self.async_show_form(step_id="import_csv", data_schema=schema, errors=errors)
@@ -329,15 +407,7 @@ class BirthdaysOptionsFlowHandler(config_entries.OptionsFlow):
             vol.Required("ical_data"): selector.TextSelector(
                 selector.TextSelectorConfig(multiline=True)
             ),
-            vol.Required("merge_mode", default="merge"): selector.SelectSelector(
-                selector.SelectSelectorConfig(
-                    options=[
-                        {"value": "merge", "label": "Merge (keep existing)"},
-                        {"value": "replace", "label": "Replace (overwrite all)"},
-                    ],
-                    mode=selector.SelectSelectorMode.DROPDOWN,
-                )
-            ),
+            vol.Required("merge_mode", default="merge"): _merge_mode_selector(),
         })
 
         return self.async_show_form(step_id="import_ical", data_schema=schema, errors=errors)

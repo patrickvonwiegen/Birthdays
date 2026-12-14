@@ -100,6 +100,7 @@ class BirthdaysCalendar(CalendarEntity):
 
         birthdays = self.hass.data[DOMAIN]["birthdays"].values()
         events: list[CalendarEvent] = []
+        is_de = (getattr(self.hass.config, "language", "en") or "en").lower().startswith("de")
 
         start_year = start_date.year
         end_year = end_date.year
@@ -110,7 +111,7 @@ class BirthdaysCalendar(CalendarEntity):
             birth_year = b.get("year")
             first_name = (b.get("first_name") or "").strip()
             last_name = (b.get("last_name") or "").strip()
-            name = f"{first_name} {last_name}".strip() or "Birthday"
+            name = f"{first_name} {last_name}".strip() or ("Geburtstag" if is_de else "Birthday")
 
             for y in range(start_year, end_year + 1):
                 try:
@@ -126,19 +127,25 @@ class BirthdaysCalendar(CalendarEntity):
                     age_str = ""
                     if birth_year and y >= birth_year:
                         age = y - birth_year
-                        age_str = f" ({age}. Geburtstag)"
+                        age_str = f" ({age}. Geburtstag)" if is_de else f" (Age {age})"
 
                     summary = f"🎂 {name}{age_str}"
 
                     desc_parts = []
                     if birth_year:
-                        desc_parts.append(f"Geburtsjahr: {birth_year}")
+                        label = "Geburtsjahr" if is_de else "Birth year"
+                        desc_parts.append(f"{label}: {birth_year}")
                     if b.get("is_important"):
-                        desc_parts.append("Status: Wichtig ❤️")
+                        desc_parts.append(
+                            "Status: Wichtig ❤️" if is_de else "Status: Important ❤️"
+                        )
                     if b.get("gift_needed"):
-                        desc_parts.append("Geschenk: Geschenk besorgen 🎁")
+                        desc_parts.append(
+                            "Geschenk: Geschenk besorgen 🎁" if is_de else "Gift: Gift needed 🎁"
+                        )
                     if b.get("notes"):
-                        desc_parts.append(f"Notizen: {b['notes']}")
+                        label = "Notizen" if is_de else "Notes"
+                        desc_parts.append(f"{label}: {b['notes']}")
 
                     event = CalendarEvent(
                         start=event_date,

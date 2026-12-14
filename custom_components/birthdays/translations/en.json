@@ -23,6 +23,9 @@
     "abort": {
       "single_instance_allowed": "Only a single instance of Birthdays is allowed.",
       "birthday_added": "Birthday for {name} was successfully added!"
+    },
+    "error": {
+      "required": "This field is required."
     }
   },
   "options": {
@@ -41,10 +44,19 @@
         "title": "General Settings",
         "data": {
           "upcoming_days": "Upcoming birthdays threshold (days)",
-          "color_today": "Color: Today (Hex Code)",
-          "color_upcoming": "Color: Upcoming (Hex Code)",
-          "special_milestones": "Special milestone ages (e.g. 18, 20, 25, 30, 40...)",
-          "include_schnapszahl": "Include Schnapszahlen (11, 22, 33...) as special"
+          "color_today_light": "Today (Light)",
+          "transparency_today_light": "Transparency: Today",
+          "color_upcoming_light": "Upcoming (Light)",
+          "transparency_upcoming_light": "Transparency: Upcoming",
+          "color_normal_light": "Non-upcoming (Light)",
+          "transparency_normal_light": "Transparency: Non-upcoming",
+          "color_today_dark": "Today (Dark)",
+          "transparency_today_dark": "Transparency: Today",
+          "color_upcoming_dark": "Upcoming (Dark)",
+          "transparency_upcoming_dark": "Transparency: Upcoming",
+          "color_normal_dark": "Non-upcoming (Dark)",
+          "transparency_normal_dark": "Transparency: Non-upcoming",
+          "special_milestones": "Special milestone ages (e.g. 18, 20, 25, 30, 33...)"
         }
       },
       "add_birthday": {
@@ -83,9 +95,34 @@
       }
     },
     "error": {
+      "required": "This field is required.",
       "empty_data": "Please provide data to import.",
       "no_valid_entries": "No valid birthday entries found.",
       "import_failed": "Failed to import birthdays."
+    }
+  },
+  "selector": {
+    "month": {
+      "options": {
+        "1": "1 - January",
+        "2": "2 - February",
+        "3": "3 - March",
+        "4": "4 - April",
+        "5": "5 - May",
+        "6": "6 - June",
+        "7": "7 - July",
+        "8": "8 - August",
+        "9": "9 - September",
+        "10": "10 - October",
+        "11": "11 - November",
+        "12": "12 - December"
+      }
+    },
+    "merge_mode": {
+      "options": {
+        "merge": "Merge (keep existing)",
+        "replace": "Replace (overwrite all)"
+      }
     }
   },
   "entity": {

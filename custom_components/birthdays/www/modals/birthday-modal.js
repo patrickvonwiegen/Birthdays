@@ -13,6 +13,9 @@ class BirthdayModal extends HTMLElement {
     this._birthdayId = null;
     this._hass = null;
     this._touched = false;
+    this._focusTimer = null;
+    this._isSaving = false;
+    this._errorMessage = '';
   }
 
   localize(key, replace = null) {
@@ -20,15 +23,25 @@ class BirthdayModal extends HTMLElement {
   }
 
   open(birthday = null, hass = null) {
+    if (this._focusTimer) {
+      clearTimeout(this._focusTimer);
+      this._focusTimer = null;
+    }
     this._hass = hass;
     this._birthday = birthday;
     this._birthdayId = birthday ? birthday.id : null;
     this._isOpen = true;
     this._touched = false;
+    this._isSaving = false;
+    this._errorMessage = '';
     this.render();
+    this._setupMonthComboBox();
+    this._validateForm();
 
-    // Initialize month dropdown and perform initial validation
-    setTimeout(() => {
+    // Focus first field after DOM settles
+    this._focusTimer = setTimeout(() => {
+      this._focusTimer = null;
+      if (!this._isOpen) return;
       this._setupMonthComboBox();
       this._validateForm();
 
@@ -41,10 +54,16 @@ class BirthdayModal extends HTMLElement {
   }
 
   close() {
+    if (this._focusTimer) {
+      clearTimeout(this._focusTimer);
+      this._focusTimer = null;
+    }
     this._isOpen = false;
     this._birthday = null;
     this._birthdayId = null;
     this._touched = false;
+    this._isSaving = false;
+    this._errorMessage = '';
     this.render();
   }
 
@@ -71,18 +90,37 @@ class BirthdayModal extends HTMLElement {
     if (!monthEl) return;
 
     const curMonthStr = this._birthday?.month ? String(this._birthday.month) : '';
-    if (monthEl.tagName && monthEl.tagName.toLowerCase() === 'ha-combo-box') {
-      monthEl.items = this._getMonthItems();
-      monthEl.value = curMonthStr;
-    } else {
-      monthEl.value = curMonthStr;
+    monthEl.value = curMonthStr;
+    const container = monthEl.closest('.select-container');
+    if (container) {
+      container.classList.toggle('has-value', !!curMonthStr);
     }
   }
 
   _getMonthValue() {
     const monthEl = this.shadowRoot.getElementById('month');
     if (!monthEl) return '';
-    return (monthEl.value || '').trim();
+    return String(monthEl.value ?? '').trim();
+  }
+
+  _getInputText(id) {
+    const el = this.shadowRoot?.getElementById(id);
+    if (!el) return '';
+    let val = el.value;
+    if (val === undefined || val === null) {
+      const inner = el.shadowRoot?.querySelector('input, textarea');
+      val = inner ? inner.value : el.getAttribute('value');
+    }
+    return String(val ?? '').trim();
+  }
+
+  _setErrorMessage(message = '') {
+    this._errorMessage = message;
+    const errorEl = this.shadowRoot?.getElementById('modal-error');
+    if (errorEl) {
+      errorEl.textContent = message;
+      errorEl.style.display = message ? 'block' : 'none';
+    }
   }
 
   _validateForm() {
@@ -91,13 +129,16 @@ class BirthdayModal extends HTMLElement {
 
     const firstNameInput = root.getElementById('first_name');
     const dayInput = root.getElementById('day');
+    const yearInput = root.getElementById('year');
     const saveBtn = root.getElementById('btn-modal-save');
 
-    const firstName = (firstNameInput?.value || '').trim();
-    const dayStr = (dayInput?.value || '').trim();
+    const firstName = this._getInputText('first_name');
+    const dayStr = this._getInputText('day');
     const day = parseInt(dayStr, 10);
     const monthStr = this._getMonthValue();
     const month = parseInt(monthStr, 10);
+    const yearStr = this._getInputText('year');
+    const year = yearStr ? parseInt(yearStr, 10) : null;
 
     // Validate Day
     let isDayValid = false;
@@ -113,10 +154,25 @@ class BirthdayModal extends HTMLElement {
     if (dayInput) {
       if (dayStr && !isDayValid) {
         dayInput.invalid = true;
-        dayInput.errorMessage = 'Ungültig';
+        dayInput.errorMessage = this.localize('invalid_day');
       } else {
         dayInput.invalid = false;
         dayInput.errorMessage = '';
+      }
+    }
+
+    // Validate Year (optional)
+    let isYearValid = true;
+    if (yearStr) {
+      isYearValid = !isNaN(year) && year >= 1800 && year <= 2100;
+    }
+    if (yearInput) {
+      if (yearStr && !isYearValid) {
+        yearInput.invalid = true;
+        yearInput.errorMessage = '1800 - 2100';
+      } else {
+        yearInput.invalid = false;
+        yearInput.errorMessage = '';
       }
     }
 
@@ -129,12 +185,13 @@ class BirthdayModal extends HTMLElement {
       firstNameInput.invalid = !isFirstValid;
     }
 
-    const isValid = isFirstValid && isDayValid && isMonthValid;
+    const isValid = isFirstValid && isDayValid && isMonthValid && isYearValid;
 
     // Suppress or enable Save button
     if (saveBtn) {
-      saveBtn.disabled = !isValid;
-      if (!isValid) {
+      const disabled = !isValid || this._isSaving;
+      saveBtn.disabled = disabled;
+      if (disabled) {
         saveBtn.style.opacity = '0.4';
         saveBtn.style.pointerEvents = 'none';
         saveBtn.setAttribute('disabled', '');
@@ -148,19 +205,20 @@ class BirthdayModal extends HTMLElement {
     return isValid;
   }
 
-  _onSave() {
-    if (!this._validateForm()) return;
+  async _onSave() {
+    if (this._isSaving || !this._validateForm()) return;
 
     const root = this.shadowRoot;
-    const firstName = (root.getElementById('first_name')?.value || '').trim();
-    const lastName = (root.getElementById('last_name')?.value || '').trim();
-    const day = parseInt(root.getElementById('day')?.value, 10);
+    const firstName = this._getInputText('first_name');
+    const lastName = this._getInputText('last_name');
+    const day = parseInt(this._getInputText('day'), 10);
     const month = parseInt(this._getMonthValue(), 10);
-    const yearRaw = root.getElementById('year')?.value;
-    const year = yearRaw ? parseInt(yearRaw, 10) : null;
-    const isImportant = root.getElementById('is_important')?.checked || false;
-    const giftNeeded = root.getElementById('gift_needed')?.checked || false;
-    const notes = (root.getElementById('notes')?.value || '').trim();
+    const yearStr = this._getInputText('year');
+    const yearParsed = yearStr ? parseInt(yearStr, 10) : null;
+    const year = (yearParsed !== null && !isNaN(yearParsed)) ? yearParsed : null;
+    const isImportant = Boolean(root.getElementById('is_important')?.checked);
+    const giftNeeded = Boolean(root.getElementById('gift_needed')?.checked);
+    const notes = this._getInputText('notes');
 
     const payload = {
       first_name: firstName,
@@ -173,10 +231,49 @@ class BirthdayModal extends HTMLElement {
       notes: notes,
     };
 
+    const birthdayId = this._birthdayId;
+    if (this._hass) {
+      this._isSaving = true;
+      this._setErrorMessage('');
+      this._validateForm();
+      let timeoutId = null;
+      try {
+        const wsPayload = birthdayId
+          ? {
+              type: 'birthdays/edit_birthday',
+              birthday_id: String(birthdayId),
+              ...payload,
+            }
+          : {
+              type: 'birthdays/add_birthday',
+              ...payload,
+            };
+
+        const wsPromise = this._hass.callWS(wsPayload);
+        const timeoutPromise = new Promise((_, reject) => {
+          timeoutId = setTimeout(
+            () => reject(new Error('Timeout: Keine Antwort vom Home Assistant WebSocket (birthdays/edit_birthday).')),
+            8000
+          );
+        });
+        await Promise.race([wsPromise, timeoutPromise]);
+      } catch (err) {
+        console.error('Failed to save birthday:', err);
+        const detail = err?.message || err?.code || (typeof err === 'object' ? JSON.stringify(err) : String(err));
+        this._setErrorMessage(`${this.localize('error_saving')}: ${detail}`);
+        return;
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+        this._isSaving = false;
+        this._validateForm();
+      }
+    }
+
     this.dispatchEvent(new CustomEvent('birthday-saved', {
       detail: {
-        birthdayId: this._birthdayId,
+        birthdayId: birthdayId,
         payload: payload,
+        saved: Boolean(this._hass),
       },
       bubbles: true,
       composed: true,
@@ -185,20 +282,51 @@ class BirthdayModal extends HTMLElement {
     this.close();
   }
 
-  _onDelete() {
-    if (!this._birthdayId) return;
-    const root = this.shadowRoot;
-    const firstName = (root.getElementById('first_name')?.value || '').trim();
-    const lastName = (root.getElementById('last_name')?.value || '').trim();
+  async _onDelete() {
+    if (this._isSaving || !this._birthdayId) return;
+    const firstName = this._getInputText('first_name');
+    const lastName = this._getInputText('last_name');
     const fullName = `${firstName} ${lastName}`.trim() || 'Unknown';
 
     const confirmMsg = this.localize('modal_delete_confirm', { name: fullName });
     if (!confirm(confirmMsg)) return;
 
+    const birthdayId = this._birthdayId;
+    if (this._hass) {
+      this._isSaving = true;
+      this._setErrorMessage('');
+      this._validateForm();
+      let timeoutId = null;
+      try {
+        const wsPromise = this._hass.callWS({
+          type: 'birthdays/delete_birthday',
+          birthday_id: String(birthdayId),
+        });
+        const timeoutPromise = new Promise((_, reject) => {
+          timeoutId = setTimeout(
+            () => reject(new Error('Timeout: Keine Antwort vom Home Assistant WebSocket.')),
+            8000
+          );
+        });
+        await Promise.race([wsPromise, timeoutPromise]);
+      } catch (err) {
+        console.error('Failed to delete birthday:', err);
+        const detail = err?.message || err?.code || (typeof err === 'object' ? JSON.stringify(err) : String(err));
+        this._setErrorMessage(`${this.localize('error_deleting')}: ${detail}`);
+        return;
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+        this._isSaving = false;
+        this._validateForm();
+      }
+    }
+
     this.dispatchEvent(new CustomEvent('birthday-deleted', {
       detail: {
-        birthdayId: this._birthdayId,
+        birthdayId: birthdayId,
         name: fullName,
+        confirmed: true,
+        deleted: Boolean(this._hass),
       },
       bubbles: true,
       composed: true,
@@ -227,7 +355,6 @@ class BirthdayModal extends HTMLElement {
     const curNotes = b?.notes || '';
 
     const monthItems = this._getMonthItems();
-    const hasComboBox = typeof customElements !== 'undefined' && customElements.get('ha-combo-box') !== undefined;
 
     this.shadowRoot.innerHTML = `
       <style>
@@ -324,28 +451,62 @@ class BirthdayModal extends HTMLElement {
           height: 56px;
           box-sizing: border-box;
           width: 100%;
+          background: var(--mdc-text-field-fill-color, var(--input-fill-color, whitesmoke));
+          border-radius: 4px 4px 0 0;
+          border-bottom: 1px solid var(--mdc-text-field-idle-line-color, var(--secondary-text-color, rgba(0, 0, 0, 0.42)));
+          transition: background 0.15s ease, border-bottom-color 0.15s ease;
+        }
+        .select-container:hover {
+          border-bottom-color: var(--mdc-text-field-hover-line-color, var(--primary-text-color, rgba(0, 0, 0, 0.87)));
+        }
+        .select-container::after {
+          content: '';
+          position: absolute;
+          left: 0;
+          right: 0;
+          bottom: -1px;
+          height: 2px;
+          background: var(--primary-color, #03a9f4);
+          transform: scaleX(0);
+          transition: transform 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+          pointer-events: none;
+        }
+        .select-container:focus-within::after {
+          transform: scaleX(1);
         }
         .select-label {
           position: absolute;
-          top: 6px;
-          left: 12px;
-          font-size: 0.72rem;
-          font-weight: 500;
-          color: var(--secondary-text-color, #757575);
+          left: 16px;
+          top: 50%;
+          transform: translateY(-50%);
+          font-size: 1rem;
+          font-weight: 400;
+          color: var(--mdc-text-field-label-ink-color, var(--secondary-text-color, rgba(0, 0, 0, 0.6)));
           pointer-events: none;
           z-index: 1;
           white-space: nowrap;
+          transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .select-container.has-value .select-label,
+        .select-container:focus-within .select-label {
+          top: 8px;
+          transform: translateY(0);
+          font-size: 0.75rem;
+        }
+        .select-container:focus-within .select-label {
+          color: var(--primary-color, #03a9f4);
         }
         .custom-select {
           width: 100%;
-          height: 56px;
-          padding: 18px 28px 4px 12px;
-          border-radius: 4px;
-          border: 1px solid var(--divider-color, rgba(0,0,0,0.25));
-          background: var(--card-background-color, #fff);
-          color: var(--primary-text-color, inherit);
+          height: 100%;
+          padding: 20px 32px 6px 16px;
+          border: none;
+          border-radius: 4px 4px 0 0;
+          background: transparent;
+          color: var(--mdc-text-field-ink-color, var(--primary-text-color, inherit));
           font-family: inherit;
-          font-size: 0.95rem;
+          font-size: 1rem;
+          line-height: 1.5;
           box-sizing: border-box;
           outline: none;
           appearance: none;
@@ -353,17 +514,17 @@ class BirthdayModal extends HTMLElement {
           -moz-appearance: none;
           cursor: pointer;
         }
-        .custom-select:focus {
-          border-color: var(--primary-color, #0284c7);
-          box-shadow: 0 0 0 1px var(--primary-color, #0284c7);
+        .custom-select option {
+          background: var(--card-background-color, #ffffff);
+          color: var(--primary-text-color, #212121);
         }
         .select-arrow {
           position: absolute;
-          right: 8px;
+          right: 10px;
           top: 50%;
           transform: translateY(-50%);
           pointer-events: none;
-          color: var(--secondary-text-color, #757575);
+          color: var(--secondary-text-color, rgba(0, 0, 0, 0.54));
           display: flex;
           align-items: center;
         }
@@ -440,11 +601,21 @@ class BirthdayModal extends HTMLElement {
         }
         .btn-delete-red {
           --mdc-theme-primary: var(--error-color, #dc2626);
-          color: var(--error-color, #dc2626);
+          --mdc-theme-on-primary: #ffffff;
+          --wa-color-fill-loud: var(--error-color, #dc2626);
+          --wa-color-on-loud: #ffffff;
+          --ha-button-theme-base-color: var(--error-color, #dc2626);
           font-weight: 600;
         }
-        .btn-delete-red:hover {
-          background: rgba(220, 38, 38, 0.08);
+        .modal-error {
+          display: none;
+          padding: 8px 12px;
+          border-radius: 8px;
+          background: color-mix(in srgb, var(--error-color, #dc2626) 14%, transparent);
+          border: 1px solid color-mix(in srgb, var(--error-color, #dc2626) 40%, transparent);
+          color: var(--error-color, #dc2626);
+          font-size: 0.85rem;
+          line-height: 1.35;
         }
       </style>
 
@@ -486,10 +657,10 @@ class BirthdayModal extends HTMLElement {
               tabindex="3"
             ></ha-input>
 
-            <div class="select-container">
+            <div class="select-container ${curMonth ? 'has-value' : ''}">
               <label class="select-label" for="month">${this.localize('month')} *</label>
               <select id="month" class="custom-select" tabindex="4">
-                <option value="" disabled ${!curMonth ? 'selected' : ''}></option>
+                <option value="" disabled hidden ${!curMonth ? 'selected' : ''}></option>
                 ${monthItems.map(m => `
                   <option value="${m.value}" ${m.value === curMonth ? 'selected' : ''}>${m.label}</option>
                 `).join('')}
@@ -530,17 +701,22 @@ class BirthdayModal extends HTMLElement {
               id="notes"
               rows="2"
               class="ha-textarea"
-              placeholder="z. B. Buchgutschein, Parfüm..."
+              placeholder="${this.localize('notes_placeholder')}"
               tabindex="8"
             >${curNotes}</textarea>
           </div>
+
+          <!-- Error message -->
+          <div class="modal-error" id="modal-error" style="display: ${this._errorMessage ? 'block' : 'none'};">${this._errorMessage || ''}</div>
 
           <!-- Row 5: Footer (Löschen rot ganz links, Abbrechen & Speichern rechts) -->
           <div class="modal-footer">
             <div class="footer-left">
               ${isEdit ? `
                 <ha-button
-                  appearance="plain"
+                  appearance="accent"
+                  variant="danger"
+                  raised
                   id="btn-modal-delete"
                   class="btn-delete-red"
                   tabindex="9"
@@ -585,18 +761,39 @@ class BirthdayModal extends HTMLElement {
 
     // Input listeners for direct validation
     const firstInput = this.shadowRoot.getElementById('first_name');
-    firstInput?.addEventListener('input', () => {
+    const onFirstChange = () => {
       this._touched = true;
       this._validateForm();
+    };
+    ['input', 'change', 'value-changed', 'keyup'].forEach((ev) => {
+      firstInput?.addEventListener(ev, onFirstChange);
     });
 
     const dayInput = this.shadowRoot.getElementById('day');
-    dayInput?.addEventListener('input', () => this._validateForm());
-    dayInput?.addEventListener('change', () => this._validateForm());
+    ['input', 'change', 'value-changed', 'keyup'].forEach((ev) => {
+      dayInput?.addEventListener(ev, () => this._validateForm());
+    });
+
+    const yearInput = this.shadowRoot.getElementById('year');
+    ['input', 'change', 'value-changed', 'keyup'].forEach((ev) => {
+      yearInput?.addEventListener(ev, () => this._validateForm());
+    });
 
     const monthEl = this.shadowRoot.getElementById('month');
-    monthEl?.addEventListener('value-changed', () => this._validateForm());
-    monthEl?.addEventListener('change', () => this._validateForm());
+    const syncMonthState = () => {
+      if (monthEl) {
+        monthEl.closest('.select-container')?.classList.toggle('has-value', !!monthEl.value);
+      }
+      this._validateForm();
+    };
+    monthEl?.addEventListener('input', syncMonthState);
+    monthEl?.addEventListener('change', syncMonthState);
+    monthEl?.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this.close();
+      }
+    });
 
     // Enter & Escape key handling
     this.shadowRoot.querySelectorAll('ha-input').forEach((input) => {
@@ -613,4 +810,6 @@ class BirthdayModal extends HTMLElement {
   }
 }
 
-customElements.define('birthday-modal', BirthdayModal);
+if (!customElements.get('birthday-modal')) {
+  customElements.define('birthday-modal', BirthdayModal);
+}

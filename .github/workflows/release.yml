@@ -36,32 +36,54 @@ jobs:
             fi
             echo "TYPE=stable" >> $GITHUB_ENV
             echo "TAG=$TAG" >> $GITHUB_ENV
-            echo "TITLE=Birthdays $TAG" >> $GITHUB_ENV
+            echo "TITLE=$TAG" >> $GITHUB_ENV
             echo "PRERELEASE=false" >> $GITHUB_ENV
           elif [[ "${{ github.ref }}" == refs/heads/release/* ]]; then
             TAG="v${VERSION}-beta"
             echo "TYPE=beta" >> $GITHUB_ENV
             echo "TAG=$TAG" >> $GITHUB_ENV
-            echo "TITLE=Birthdays $TAG" >> $GITHUB_ENV
+            echo "TITLE=$TAG" >> $GITHUB_ENV
             echo "PRERELEASE=true" >> $GITHUB_ENV
           else
             echo "TYPE=unknown" >> $GITHUB_ENV
             exit 1
           fi
 
-      - name: Prepare Assets
-        run: |
-          cd custom_components/birthdays
-          zip -r ../../birthdays.zip .
-          cd ../..
-
-      - name: Create GitHub Release
+      - name: Manage Beta Release
+        if: env.TYPE == 'beta'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$TAG" \
-            birthdays.zip \
-            --title "$TITLE" \
-            --generate-notes \
-            --prerelease=$PRERELEASE
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "ℹ️ Beta release ${TAG} exists. Deleting to recreate and update."
+            gh release delete "${TAG}" --cleanup-tag -y || true
+            git push --delete origin "${TAG}" || true
+          fi
+
+      - name: Get Changelog Body
+        if: env.TYPE == 'stable' || env.TYPE == 'beta'
+        run: |
+          CHANGELOG_CONTENT=$(awk -v version="$VERSION" '
+            BEGIN { p = 0 }
+            $0 ~ "^## \\[" version "\\]" { p = 1; next }
+            $0 ~ "^## \\[" { if (p == 1) exit }
+            p { print }
+          ' CHANGELOG.md)
+
+          echo "CHANGELOG_BODY<<EOF" >> $GITHUB_ENV
+          echo "$CHANGELOG_CONTENT" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: Create Release
+        if: env.TYPE == 'stable' || env.TYPE == 'beta'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHANGELOG: ${{ env.CHANGELOG_BODY }}
+        run: |
+          PRERELEASE_FLAG=""
+          if [ "${PRERELEASE}" = "true" ]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+
+          gh release create "${TAG}" -t "${TITLE}" --notes "${CHANGELOG}" ${PRERELEASE_FLAG} --target "${{ github.ref_name }}"
 

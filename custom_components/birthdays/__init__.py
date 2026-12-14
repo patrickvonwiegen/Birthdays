@@ -28,18 +28,32 @@ from .birthday_helper import (
     export_birthdays_to_ical,
     parse_csv_birthdays,
     parse_ical_birthdays,
+    rgb_to_hex,
 )
 from .const import (
+    COLOR_SETTING_SPECS,
+    CONF_COLOR_NORMAL,
+    CONF_COLOR_NORMAL_DARK,
+    CONF_COLOR_NORMAL_LIGHT,
     CONF_COLOR_TODAY,
+    CONF_COLOR_TODAY_DARK,
+    CONF_COLOR_TODAY_LIGHT,
     CONF_COLOR_UPCOMING,
-    CONF_INCLUDE_SCHNAPSZAHL,
+    CONF_COLOR_UPCOMING_DARK,
+    CONF_COLOR_UPCOMING_LIGHT,
     CONF_SPECIAL_MILESTONES,
+    CONF_TRANSPARENCY_NORMAL_DARK,
+    CONF_TRANSPARENCY_NORMAL_LIGHT,
+    CONF_TRANSPARENCY_TODAY_DARK,
+    CONF_TRANSPARENCY_TODAY_LIGHT,
+    CONF_TRANSPARENCY_UPCOMING_DARK,
+    CONF_TRANSPARENCY_UPCOMING_LIGHT,
     CONF_UPCOMING_DAYS,
-    DEFAULT_COLOR_TODAY,
-    DEFAULT_COLOR_UPCOMING,
-    DEFAULT_INCLUDE_SCHNAPSZAHL,
     DEFAULT_SPECIAL_MILESTONES,
+    DEFAULT_TRANSPARENCY,
     DEFAULT_UPCOMING_DAYS,
+    TRANSPARENCY_SETTING_DEFAULTS,
+    TRANSPARENCY_SETTING_KEYS,
     DOMAIN,
     EVENT_BIRTHDAY_ADDED,
     EVENT_BIRTHDAY_DELETED,
@@ -67,6 +81,38 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["sensor", "calendar"]
 
 
+def _resolve_color_settings(source: dict) -> dict[str, str]:
+    """Resolve and normalize all theme color settings with legacy fallback."""
+    resolved: dict[str, str] = {}
+    for key, (default_hex, fallback_key) in COLOR_SETTING_SPECS.items():
+        raw_val = source.get(key)
+        if raw_val is None and fallback_key:
+            raw_val = source.get(fallback_key)
+        resolved[key] = rgb_to_hex(raw_val, default_hex)
+    return resolved
+
+
+def _clamp_transparency(value: object, fallback: int = DEFAULT_TRANSPARENCY) -> int:
+    """Normalize a background transparency percentage into [0, 100]."""
+    if value is None:
+        return fallback
+    try:
+        return max(0, min(100, int(round(float(value)))))
+    except (ValueError, TypeError):
+        return fallback
+
+
+def _resolve_transparency_settings(source: dict) -> dict[str, int]:
+    """Resolve all theme transparency slider settings with default fallback."""
+    return {
+        key: _clamp_transparency(
+            source.get(key),
+            TRANSPARENCY_SETTING_DEFAULTS.get(key, DEFAULT_TRANSPARENCY),
+        )
+        for key in TRANSPARENCY_SETTING_KEYS
+    }
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """
     Set up the Birthdays integration from a config entry.
@@ -83,19 +129,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     birthdays: dict[str, dict] = {}
     for item in stored_data:
-        if isinstance(item, dict) and "id" in item:
-            birthdays[item["id"]] = item
+        if isinstance(item, dict):
+            raw_id = item.get("id")
+            item_id = str(raw_id).strip() if raw_id not in (None, "") else str(uuid.uuid4())
+            item["id"] = item_id
+            birthdays[item_id] = item
 
     # Initialize settings from entry options
     settings = {
         CONF_UPCOMING_DAYS: entry.options.get(CONF_UPCOMING_DAYS, DEFAULT_UPCOMING_DAYS),
-        CONF_COLOR_TODAY: entry.options.get(CONF_COLOR_TODAY, DEFAULT_COLOR_TODAY),
-        CONF_COLOR_UPCOMING: entry.options.get(CONF_COLOR_UPCOMING, DEFAULT_COLOR_UPCOMING),
+        **_resolve_color_settings(entry.options),
+        **_resolve_transparency_settings(entry.options),
         CONF_SPECIAL_MILESTONES: entry.options.get(
             CONF_SPECIAL_MILESTONES, DEFAULT_SPECIAL_MILESTONES
-        ),
-        CONF_INCLUDE_SCHNAPSZAHL: entry.options.get(
-            CONF_INCLUDE_SCHNAPSZAHL, DEFAULT_INCLUDE_SCHNAPSZAHL
         ),
     }
 
@@ -115,6 +161,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     elif hasattr(hass.http, "register_static_path"):
         hass.http.register_static_path("/birthdays_frontend", frontend_path, False)
 
+    cache_buster = f"{entry.version}_{int(time.time())}"
+
     # Register custom card in Lovelace resources
     async def register_lovelace_resources(event=None):
         """Register frontend card in Lovelace resources."""
@@ -129,10 +177,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if not resources.loaded:
             await resources.async_load()
 
-        cache_buster = f"{entry.version}_{int(time.time())}"
         base_path = "/birthdays_frontend"
         needed_cards = [
             f"{base_path}/birthdays-card.js",
+            f"{base_path}/birthdays-timeline-card.js",
         ]
 
         current_resources = {
@@ -154,11 +202,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     else:
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, register_lovelace_resources)
 
-    # Register extra JS URL for global frontend styling
+    # Register extra JS URL for global dialog styling
     try:
         from homeassistant.components.frontend import add_extra_js_url
-        cache_buster = f"{entry.version}_{int(time.time())}"
-        add_extra_js_url(hass, f"/birthdays_frontend/birthdays-card.js?v={cache_buster}")
+        add_extra_js_url(hass, f"/birthdays_frontend/dialog-styler.js?v={cache_buster}")
     except Exception as err:
         _LOGGER.debug("Could not register extra js url: %s", err)
 
@@ -200,7 +247,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Called when options are changed via the UI gear icon."""
     if DOMAIN in hass.data and "settings" in hass.data[DOMAIN]:
-        hass.data[DOMAIN]["settings"].update(dict(entry.options))
+        opts = dict(entry.options)
+        for key, (default_hex, _) in COLOR_SETTING_SPECS.items():
+            if key in opts:
+                opts[key] = rgb_to_hex(opts[key], default_hex)
+        opts.update(_resolve_color_settings(opts))
+        opts.update(_resolve_transparency_settings(opts))
+        hass.data[DOMAIN]["settings"].update(opts)
     hass.bus.async_fire(EVENT_BIRTHDAYS_UPDATED)
 
 
@@ -283,13 +336,13 @@ def _register_websocket_commands(hass: HomeAssistant) -> None:
     @websocket_api.websocket_command({
         vol.Required("type"): WS_TYPE_ADD_BIRTHDAY,
         vol.Required("first_name"): cv.string,
-        vol.Optional("last_name", default=""): cv.string,
+        vol.Optional("last_name", default=""): vol.Any(None, cv.string),
         vol.Required("day"): vol.All(vol.Coerce(int), vol.Range(min=1, max=31)),
         vol.Required("month"): vol.All(vol.Coerce(int), vol.Range(min=1, max=12)),
-        vol.Optional("year"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=1900, max=2100))),
+        vol.Optional("year"): vol.Any(None, "", vol.All(vol.Coerce(int), vol.Range(min=1800, max=2100))),
         vol.Optional("is_important", default=False): cv.boolean,
         vol.Optional("gift_needed", default=False): cv.boolean,
-        vol.Optional("notes", default=""): cv.string,
+        vol.Optional("notes", default=""): vol.Any(None, cv.string),
     })
     @websocket_api.async_response
     async def ws_add_birthday(
@@ -298,16 +351,17 @@ def _register_websocket_commands(hass: HomeAssistant) -> None:
         """Handle adding a new birthday via websocket."""
         domain_data = hass.data[DOMAIN]
         birthday_id = str(uuid.uuid4())
+        year_val = msg.get("year")
         entry = {
             "id": birthday_id,
-            "first_name": msg["first_name"].strip(),
-            "last_name": msg.get("last_name", "").strip(),
+            "first_name": (msg["first_name"] or "").strip(),
+            "last_name": (msg.get("last_name") or "").strip(),
             "day": msg["day"],
             "month": msg["month"],
-            "year": msg.get("year"),
+            "year": int(year_val) if year_val not in (None, "") else None,
             "is_important": msg.get("is_important", False),
             "gift_needed": msg.get("gift_needed", False),
-            "notes": msg.get("notes", "").strip(),
+            "notes": (msg.get("notes") or "").strip(),
         }
 
         domain_data["birthdays"][birthday_id] = entry
@@ -319,15 +373,15 @@ def _register_websocket_commands(hass: HomeAssistant) -> None:
 
     @websocket_api.websocket_command({
         vol.Required("type"): WS_TYPE_EDIT_BIRTHDAY,
-        vol.Required("id"): cv.string,
+        vol.Required("birthday_id"): cv.string,
         vol.Optional("first_name"): cv.string,
-        vol.Optional("last_name"): cv.string,
+        vol.Optional("last_name"): vol.Any(None, cv.string),
         vol.Optional("day"): vol.All(vol.Coerce(int), vol.Range(min=1, max=31)),
         vol.Optional("month"): vol.All(vol.Coerce(int), vol.Range(min=1, max=12)),
-        vol.Optional("year"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=1900, max=2100))),
+        vol.Optional("year"): vol.Any(None, "", vol.All(vol.Coerce(int), vol.Range(min=1800, max=2100))),
         vol.Optional("is_important"): cv.boolean,
         vol.Optional("gift_needed"): cv.boolean,
-        vol.Optional("notes"): cv.string,
+        vol.Optional("notes"): vol.Any(None, cv.string),
     })
     @websocket_api.async_response
     async def ws_edit_birthday(
@@ -335,28 +389,29 @@ def _register_websocket_commands(hass: HomeAssistant) -> None:
     ):
         """Handle editing an existing birthday."""
         domain_data = hass.data[DOMAIN]
-        birthday_id = msg["id"]
+        birthday_id = msg["birthday_id"]
         if birthday_id not in domain_data["birthdays"]:
             connection.send_error(msg["id"], "not_found", "Birthday entry not found")
             return
 
         entry = domain_data["birthdays"][birthday_id]
         if "first_name" in msg:
-            entry["first_name"] = msg["first_name"].strip()
+            entry["first_name"] = (msg["first_name"] or "").strip()
         if "last_name" in msg:
-            entry["last_name"] = msg["last_name"].strip()
+            entry["last_name"] = (msg["last_name"] or "").strip()
         if "day" in msg:
             entry["day"] = msg["day"]
         if "month" in msg:
             entry["month"] = msg["month"]
         if "year" in msg:
-            entry["year"] = msg["year"]
+            year_val = msg["year"]
+            entry["year"] = int(year_val) if year_val not in (None, "") else None
         if "is_important" in msg:
             entry["is_important"] = msg["is_important"]
         if "gift_needed" in msg:
             entry["gift_needed"] = msg["gift_needed"]
         if "notes" in msg:
-            entry["notes"] = msg["notes"].strip()
+            entry["notes"] = (msg["notes"] or "").strip()
 
         await domain_data["store"].async_save(list(domain_data["birthdays"].values()))
         hass.bus.async_fire(EVENT_BIRTHDAY_UPDATED_ENTRY, {"birthday": entry})
@@ -365,7 +420,7 @@ def _register_websocket_commands(hass: HomeAssistant) -> None:
 
     @websocket_api.websocket_command({
         vol.Required("type"): WS_TYPE_DELETE_BIRTHDAY,
-        vol.Required("id"): cv.string,
+        vol.Required("birthday_id"): cv.string,
     })
     @websocket_api.async_response
     async def ws_delete_birthday(
@@ -373,7 +428,7 @@ def _register_websocket_commands(hass: HomeAssistant) -> None:
     ):
         """Handle deleting a birthday entry."""
         domain_data = hass.data[DOMAIN]
-        birthday_id = msg["id"]
+        birthday_id = msg["birthday_id"]
         if birthday_id in domain_data["birthdays"]:
             removed = domain_data["birthdays"].pop(birthday_id)
             await domain_data["store"].async_save(list(domain_data["birthdays"].values()))
@@ -434,10 +489,22 @@ def _register_websocket_commands(hass: HomeAssistant) -> None:
     @websocket_api.websocket_command({
         vol.Required("type"): WS_TYPE_UPDATE_SETTINGS,
         vol.Optional(CONF_UPCOMING_DAYS): vol.All(vol.Coerce(int), vol.Range(min=1, max=365)),
-        vol.Optional(CONF_COLOR_TODAY): cv.string,
-        vol.Optional(CONF_COLOR_UPCOMING): cv.string,
+        vol.Optional(CONF_COLOR_TODAY): vol.Any(cv.string, list),
+        vol.Optional(CONF_COLOR_TODAY_LIGHT): vol.Any(cv.string, list),
+        vol.Optional(CONF_COLOR_TODAY_DARK): vol.Any(cv.string, list),
+        vol.Optional(CONF_COLOR_UPCOMING): vol.Any(cv.string, list),
+        vol.Optional(CONF_COLOR_UPCOMING_LIGHT): vol.Any(cv.string, list),
+        vol.Optional(CONF_COLOR_UPCOMING_DARK): vol.Any(cv.string, list),
+        vol.Optional(CONF_COLOR_NORMAL): vol.Any(cv.string, list),
+        vol.Optional(CONF_COLOR_NORMAL_LIGHT): vol.Any(cv.string, list),
+        vol.Optional(CONF_COLOR_NORMAL_DARK): vol.Any(cv.string, list),
+        vol.Optional(CONF_TRANSPARENCY_TODAY_LIGHT): vol.All(vol.Coerce(int), vol.Range(min=0, max=100)),
+        vol.Optional(CONF_TRANSPARENCY_TODAY_DARK): vol.All(vol.Coerce(int), vol.Range(min=0, max=100)),
+        vol.Optional(CONF_TRANSPARENCY_UPCOMING_LIGHT): vol.All(vol.Coerce(int), vol.Range(min=0, max=100)),
+        vol.Optional(CONF_TRANSPARENCY_UPCOMING_DARK): vol.All(vol.Coerce(int), vol.Range(min=0, max=100)),
+        vol.Optional(CONF_TRANSPARENCY_NORMAL_LIGHT): vol.All(vol.Coerce(int), vol.Range(min=0, max=100)),
+        vol.Optional(CONF_TRANSPARENCY_NORMAL_DARK): vol.All(vol.Coerce(int), vol.Range(min=0, max=100)),
         vol.Optional(CONF_SPECIAL_MILESTONES): cv.string,
-        vol.Optional(CONF_INCLUDE_SCHNAPSZAHL): cv.boolean,
     })
     @websocket_api.async_response
     async def ws_update_settings(
@@ -448,16 +515,25 @@ def _register_websocket_commands(hass: HomeAssistant) -> None:
         entry = domain_data["entry"]
         new_options = dict(entry.options)
 
-        for key in (
-            CONF_UPCOMING_DAYS,
-            CONF_COLOR_TODAY,
-            CONF_COLOR_UPCOMING,
-            CONF_SPECIAL_MILESTONES,
-            CONF_INCLUDE_SCHNAPSZAHL,
-        ):
+        for key in (CONF_UPCOMING_DAYS, CONF_SPECIAL_MILESTONES):
             if key in msg:
                 new_options[key] = msg[key]
                 domain_data["settings"][key] = msg[key]
+
+        for key, (default_hex, _) in COLOR_SETTING_SPECS.items():
+            if key in msg:
+                val = rgb_to_hex(msg[key], default_hex)
+                new_options[key] = val
+                domain_data["settings"][key] = val
+
+        for key in TRANSPARENCY_SETTING_KEYS:
+            if key in msg:
+                val = _clamp_transparency(
+                    msg[key],
+                    TRANSPARENCY_SETTING_DEFAULTS.get(key, DEFAULT_TRANSPARENCY),
+                )
+                new_options[key] = val
+                domain_data["settings"][key] = val
 
         hass.config_entries.async_update_entry(entry, options=new_options)
         hass.bus.async_fire(EVENT_BIRTHDAYS_UPDATED)

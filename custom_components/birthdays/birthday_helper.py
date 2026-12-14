@@ -6,6 +6,43 @@ import re
 import uuid
 from datetime import date, datetime, timedelta
 
+from .const import DEFAULT_SPECIAL_MILESTONES
+
+
+def hex_to_rgb(value: object, fallback: list[int] | None = None) -> list[int]:
+    """Convert a #RRGGBB hex string or RGB sequence to a 3-element [R, G, B] list."""
+    safe_fallback = list(fallback) if fallback is not None else [244, 67, 54]
+    if isinstance(value, (list, tuple)) and len(value) == 3:
+        try:
+            return [max(0, min(255, int(c))) for c in value]
+        except (ValueError, TypeError):
+            return safe_fallback
+    if isinstance(value, str):
+        cleaned = value.strip()
+        if cleaned.startswith("#") and len(cleaned) == 7:
+            try:
+                return [
+                    int(cleaned[1:3], 16),
+                    int(cleaned[3:5], 16),
+                    int(cleaned[5:7], 16),
+                ]
+            except ValueError:
+                return safe_fallback
+    return safe_fallback
+
+
+def rgb_to_hex(value: object, fallback: str) -> str:
+    """Convert an [R, G, B] list/tuple or #RRGGBB string to a normalized #RRGGBB hex string."""
+    if isinstance(value, (list, tuple)) and len(value) == 3:
+        try:
+            r, g, b = (max(0, min(255, int(c))) for c in value)
+            return f"#{r:02X}{g:02X}{b:02X}"
+        except (ValueError, TypeError):
+            return fallback
+    if isinstance(value, str) and value.strip().startswith("#"):
+        return value.strip()
+    return fallback
+
 
 def calculate_birthday_details(birthday: dict, today: date, settings: dict) -> dict:
     """
@@ -63,26 +100,15 @@ def calculate_birthday_details(birthday: dict, today: date, settings: dict) -> d
         if current_age < 0:
             current_age = 0
 
-    # Parse special milestones
-    milestones_str = settings.get(
-        "special_milestones",
-        "1, 10, 18, 20, 25, 30, 40, 50, 60, 65, 70, 75, 80, 85, 90, 95, 100",
-    )
+    # Parse special milestones from settings input
+    milestones_str = settings.get("special_milestones", DEFAULT_SPECIAL_MILESTONES) or ""
     milestones = set()
-    for item in milestones_str.split(","):
+    for item in str(milestones_str).split(","):
         item_str = item.strip()
         if item_str.isdigit():
             milestones.add(int(item_str))
 
-    include_schnapszahl = settings.get("include_schnapszahl", True)
-    schnapszahlen = {11, 22, 33, 44, 55, 66, 77, 88, 99}
-
-    is_special = False
-    if age_turning is not None:
-        if age_turning in milestones:
-            is_special = True
-        elif include_schnapszahl and age_turning in schnapszahlen:
-            is_special = True
+    is_special = age_turning is not None and age_turning in milestones
 
     return {
         "id": birthday.get("id") or str(uuid.uuid4()),

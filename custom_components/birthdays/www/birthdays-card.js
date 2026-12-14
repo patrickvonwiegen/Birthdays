@@ -1,7 +1,10 @@
 const _v = new URLSearchParams(import.meta.url.split('?')[1]).get('v') || Date.now();
-const { localize } = await import(`./utils/i18n.js?v=${_v}`);
-await import(`./modals/birthday-modal.js?v=${_v}`);
-await import(`./birthdays-card-editor.js?v=${_v}`);
+const [{ localize }, { matchesCardFilter }] = await Promise.all([
+  import(`./utils/i18n.js?v=${_v}`),
+  import(`./utils/filters.js?v=${_v}`),
+  import(`./modals/birthday-modal.js?v=${_v}`),
+  import(`./birthdays-card-editor.js?v=${_v}`),
+]);
 
 /**
  * Register card in the Home Assistant Card Picker.
@@ -23,15 +26,10 @@ class BirthdaysCard extends HTMLElement {
     this._birthdays = [];
     this._settings = { upcoming_days: 30 };
     this._activeFilters = new Set(['today', 'upcoming']);
-    this._userChangedFilters = false;
     this._searchTerm = '';
     this._searchVisible = false;
     this._unsubEvents = null;
     this._dataLoaded = false;
-
-    this.addEventListener('birthday-saved', (e) => this._onBirthdaySaved(e));
-    this.addEventListener('birthday-deleted', (e) => this._onDeleteBirthday(e.detail.birthdayId, e.detail.name));
-    this.addEventListener('show-toast', (e) => this._showToast(e.detail.message));
   }
 
   static getConfigElement() {
@@ -42,51 +40,24 @@ class BirthdaysCard extends HTMLElement {
     return {
       type: "custom:birthdays-card",
       title: localize(hass, 'title'),
-      upcoming_days: 30,
       show_add: true,
       show_search: true,
-      default_filters: ['today', 'upcoming'],
+      show_edit: true,
+      filter_by: "today, upcoming",
     };
-  }
-
-  _getInitialFilters() {
-    if (Array.isArray(this._config?.default_filters) && this._config.default_filters.length > 0) {
-      return this._config.default_filters;
-    }
-    return ['today', 'upcoming'];
-  }
-
-  _toggleFilter(filterKey) {
-    this._userChangedFilters = true;
-    if (filterKey === 'all') {
-      this._activeFilters.clear();
-      this._activeFilters.add('all');
-    } else {
-      this._activeFilters.delete('all');
-      if (this._activeFilters.has(filterKey)) {
-        this._activeFilters.delete(filterKey);
-        if (this._activeFilters.size === 0) {
-          this._activeFilters.add('all');
-        }
-      } else {
-        this._activeFilters.add(filterKey);
-      }
-    }
-    this._render();
   }
 
   setConfig(config) {
+    if (!config) {
+      throw new Error("Invalid configuration");
+    }
     this._config = {
       title: config.title,
-      upcoming_days: config.upcoming_days !== undefined ? config.upcoming_days : 30,
       show_add: config.show_add !== false,
       show_search: config.show_search !== false,
-      default_filters: config.default_filters || ['today', 'upcoming'],
+      show_edit: config.show_edit !== false,
       ...config,
     };
-    if (!this._userChangedFilters) {
-      this._activeFilters = new Set(this._getInitialFilters());
-    }
     if (this._hass) {
       this._render();
     }
@@ -99,6 +70,13 @@ class BirthdaysCard extends HTMLElement {
     if (!oldHass && hass) {
       this._subscribeEvents();
       this._fetchData();
+      return;
+    }
+
+    const themeChanged = Boolean(oldHass?.themes?.darkMode) !== Boolean(hass?.themes?.darkMode);
+    const langChanged = oldHass?.language !== hass?.language;
+    if ((themeChanged || langChanged) && this._dataLoaded) {
+      this._render();
     }
   }
 
@@ -147,52 +125,63 @@ class BirthdaysCard extends HTMLElement {
     return localize(this._hass, key, replace);
   }
 
+  /**
+   * Show a native Home Assistant toast notification at the bottom of the viewport.
+   * @param {string} message - Message to display.
+   */
   _showToast(message) {
-    const toast = this.shadowRoot.getElementById('toast');
-    if (!toast) return;
-    toast.textContent = message;
-    toast.classList.add('show');
-    setTimeout(() => toast.classList.remove('show'), 3000);
+    if (!message) return;
+    this.dispatchEvent(new CustomEvent('hass-notification', {
+      detail: { message },
+      bubbles: true,
+      composed: true,
+    }));
   }
 
   async _onBirthdaySaved(e) {
-    const { birthdayId, payload } = e.detail;
+    const { birthdayId, payload, saved } = e.detail;
     try {
-      if (birthdayId) {
-        await this._hass.callWS({
-          type: 'birthdays/edit_birthday',
-          id: birthdayId,
-          ...payload,
-        });
-        this._showToast(this.localize('modal_edit_title') + ' ✓');
-      } else {
-        await this._hass.callWS({
-          type: 'birthdays/add_birthday',
-          ...payload,
-        });
-        this._showToast(this.localize('modal_add_title') + ' ✓');
+      const isEdit = Boolean(birthdayId);
+      if (!saved) {
+        if (isEdit) {
+          await this._hass.callWS({
+            type: 'birthdays/edit_birthday',
+            birthday_id: String(birthdayId),
+            ...payload,
+          });
+        } else {
+          await this._hass.callWS({
+            type: 'birthdays/add_birthday',
+            ...payload,
+          });
+        }
       }
       await this._fetchData();
+      this._showToast(this.localize(isEdit ? 'modal_edit_title' : 'modal_add_title') + ' ✓');
     } catch (err) {
       console.error('Failed to save birthday:', err);
-      alert('Error saving birthday: ' + (err.message || err));
+      const errMsg = `${this.localize('error_saving')}: ${err.message || err}`;
+      this._showToast(errMsg);
+      alert(errMsg);
     }
   }
 
-  async _onDeleteBirthday(id, name) {
+  async _onDeleteBirthday(id, name, confirmed = false, deleted = false) {
     const confirmMsg = this.localize('modal_delete_confirm', { name: name });
-    if (!confirm(confirmMsg)) return;
+    if (!confirmed && !confirm(confirmMsg)) return;
 
     try {
-      await this._hass.callWS({
-        type: 'birthdays/delete_birthday',
-        id: id,
-      });
-      this._showToast(this.localize('btn_delete') + ' ✓');
+      if (!deleted) {
+        await this._hass.callWS({
+          type: 'birthdays/delete_birthday',
+          birthday_id: String(id),
+        });
+      }
       await this._fetchData();
+      this._showToast(this.localize('btn_delete') + ' ✓');
     } catch (err) {
       console.error('Failed to delete birthday:', err);
-      alert('Error deleting birthday: ' + (err.message || err));
+      alert(`${this.localize('error_deleting')}: ${err.message || err}`);
     }
   }
 
@@ -200,7 +189,7 @@ class BirthdaysCard extends HTMLElement {
     try {
       await this._hass.callWS({
         type: 'birthdays/edit_birthday',
-        id: id,
+        birthday_id: String(id),
         gift_needed: !currentStatus,
       });
       await this._fetchData();
@@ -233,7 +222,7 @@ class BirthdaysCard extends HTMLElement {
 
   _filterBirthdays() {
     let list = [...this._birthdays];
-    const upcomingThreshold = this._config.upcoming_days || this._settings.upcoming_days || 30;
+    const upcomingThreshold = this._settings?.upcoming_days || 30;
 
     // Search filter
     if (this._searchTerm) {
@@ -254,36 +243,34 @@ class BirthdaysCard extends HTMLElement {
       });
     }
 
-    // Active multi-select filters
-    if (this._activeFilters.has('all')) {
-      return list;
-    }
-
-    return list.filter((b) => {
-      if (this._activeFilters.has('today') && b.is_today) return true;
-      if (
-        this._activeFilters.has('upcoming') &&
-        !b.is_today &&
-        b.days_until > 0 &&
-        b.days_until <= upcomingThreshold
-      ) {
-        return true;
-      }
-      if (this._activeFilters.has('gift') && b.gift_needed) return true;
-      if (this._activeFilters.has('vip') && b.is_important) return true;
-      return false;
-    });
+    // Text-configured card filter (supports comma-separated tokens & !negations)
+    return list.filter((b) => matchesCardFilter(b, this._config, upcomingThreshold));
   }
 
-  _getStyles(colorToday = '#F44336', colorUpcoming = '#FFC107') {
+  _getStyles(
+    colorToday = '#F44336',
+    colorUpcoming = '#FFC107',
+    colorNormal = '#757575',
+    transparencyToday = 8,
+    transparencyUpcoming = 8,
+    transparencyNormal = 5
+  ) {
     return `
       <style>
         :host {
           display: block;
+          height: 100%;
           --birthdays-color-today: ${colorToday};
           --birthdays-color-upcoming: ${colorUpcoming};
+          --birthdays-color-normal: ${colorNormal};
+          --birthdays-transparency-today: ${transparencyToday}%;
+          --birthdays-transparency-upcoming: ${transparencyUpcoming}%;
+          --birthdays-transparency-normal: ${transparencyNormal}%;
         }
         ha-card {
+          height: 100%;
+          display: flex;
+          flex-direction: column;
           padding: 16px;
           border-radius: var(--ha-card-border-radius, 16px);
           box-shadow: var(--ha-card-box-shadow, none);
@@ -308,8 +295,18 @@ class BirthdaysCard extends HTMLElement {
           color: var(--primary-text-color, inherit);
         }
         .title-icon {
-          color: var(--birthdays-color-today, #F44336);
+          color: var(--secondary-text-color, #757575);
+          --icon-primary-color: currentColor;
           --mdc-icon-size: 28px;
+          transition: color 0.15s ease;
+        }
+        .title-icon.is-today {
+          color: var(--birthdays-color-today, #F44336);
+          --icon-primary-color: var(--birthdays-color-today, #F44336);
+        }
+        .title-icon.is-upcoming {
+          color: var(--birthdays-color-upcoming, #FFC107);
+          --icon-primary-color: var(--birthdays-color-upcoming, #FFC107);
         }
         .header-actions {
           display: flex;
@@ -334,25 +331,30 @@ class BirthdaysCard extends HTMLElement {
           color: var(--primary-text-color, #212121);
         }
         .add-btn {
-          background: var(--primary-color, #0284c7);
-          color: #ffffff;
-          padding: 7px 14px;
-          border-radius: 20px;
+          flex-shrink: 0;
+          width: 32px;
+          height: 32px;
+          border-radius: 50%;
+          border: none;
+          padding: 0;
+          background: var(--secondary-background-color, rgba(128, 128, 128, 0.12));
+          color: var(--secondary-text-color, #757575);
+          cursor: pointer;
           display: inline-flex;
           align-items: center;
-          gap: 6px;
-          font-weight: 500;
-          font-size: 0.88rem;
-          cursor: pointer;
-          border: none;
-          transition: opacity 0.15s ease, transform 0.1s ease;
+          justify-content: center;
+          transition: background 0.15s ease, color 0.15s ease, transform 0.1s ease;
+        }
+        .add-btn ha-icon {
+          --mdc-icon-size: 18px;
         }
         .add-btn:hover {
-          opacity: 0.92;
-          transform: translateY(-1px);
+          background: color-mix(in srgb, var(--primary-color, #03a9f4) 16%, transparent);
+          color: var(--primary-color, #03a9f4);
+          transform: scale(1.05);
         }
         .add-btn:active {
-          transform: translateY(0);
+          transform: scale(0.96);
         }
         .search-bar {
           display: flex;
@@ -448,33 +450,8 @@ class BirthdaysCard extends HTMLElement {
           0%, 100% { box-shadow: 0 0 0 rgba(244, 67, 54, 0); }
           50% { box-shadow: 0 0 8px var(--birthdays-color-today, #F44336); }
         }
-        .celebration-banner {
-          background: linear-gradient(135deg, var(--birthdays-color-today, #F44336) 0%, #ec4899 100%);
-          color: #ffffff;
-          border-radius: 12px;
-          padding: 12px 16px;
-          margin-bottom: 14px;
-          display: flex;
-          align-items: center;
-          gap: 12px;
-          box-shadow: 0 4px 12px rgba(244, 67, 54, 0.25);
-        }
-        .celebration-icon {
-          font-size: 2rem;
-          line-height: 1;
-        }
-        .celebration-text {
-          flex: 1;
-        }
-        .celebration-title {
-          font-weight: 700;
-          font-size: 1rem;
-        }
-        .celebration-subtitle {
-          font-size: 0.85rem;
-          opacity: 0.95;
-        }
         .birthday-list {
+          flex: 1;
           display: flex;
           flex-direction: column;
           gap: 10px;
@@ -482,22 +459,29 @@ class BirthdaysCard extends HTMLElement {
         .birthday-item {
           display: flex;
           align-items: center;
+          min-height: 82px;
           padding: 12px;
           border-radius: 12px;
-          background: var(--secondary-background-color, rgba(0,0,0,0.02));
+          background: color-mix(in srgb, var(--birthdays-color-normal, #757575) var(--birthdays-transparency-normal, 5%), var(--card-background-color, #ffffff));
           border: 1px solid var(--divider-color, rgba(0,0,0,0.06));
           gap: 12px;
-          transition: transform 0.1s ease, box-shadow 0.15s ease;
+          box-sizing: border-box;
+          transition: box-shadow 0.15s ease, background 0.15s ease;
         }
-        .birthday-item:hover {
-          transform: translateY(-1px);
+        .birthday-item:hover,
+        .birthday-item:focus-within {
           box-shadow: 0 3px 8px rgba(0,0,0,0.06);
         }
         .birthday-item.is-today {
           border-left: 4px solid var(--birthdays-color-today, #F44336);
-          background: color-mix(in srgb, var(--birthdays-color-today, #F44336) 8%, var(--card-background-color, #ffffff));
+          background: color-mix(in srgb, var(--birthdays-color-today, #F44336) var(--birthdays-transparency-today, 8%), var(--card-background-color, #ffffff));
+        }
+        .birthday-item.is-upcoming {
+          border-left: 4px solid var(--birthdays-color-upcoming, #FFC107);
+          background: color-mix(in srgb, var(--birthdays-color-upcoming, #FFC107) var(--birthdays-transparency-upcoming, 8%), var(--card-background-color, #ffffff));
         }
         .date-badge {
+          position: relative;
           display: flex;
           flex-direction: column;
           align-items: center;
@@ -512,6 +496,29 @@ class BirthdaysCard extends HTMLElement {
         }
         .date-badge.is-today .date-badge-month {
           color: var(--birthdays-color-today, #F44336);
+        }
+        .date-badge.is-upcoming .date-badge-month {
+          color: var(--birthdays-color-upcoming, #FFC107);
+        }
+        .date-star-badge {
+          position: absolute;
+          top: -5px;
+          right: -5px;
+          width: 18px;
+          height: 18px;
+          border-radius: 50%;
+          background: #f59e0b;
+          color: #ffffff;
+          border: 2px solid var(--card-background-color, #ffffff);
+          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+          box-sizing: border-box;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          z-index: 2;
+        }
+        .date-star-badge ha-icon {
+          --mdc-icon-size: 11px;
         }
         .date-badge-month {
           font-size: 0.65rem;
@@ -533,24 +540,22 @@ class BirthdaysCard extends HTMLElement {
         .person-name-row {
           display: flex;
           align-items: center;
-          gap: 8px;
-          flex-wrap: wrap;
         }
         .person-name {
           font-weight: 600;
           font-size: 1rem;
           color: var(--primary-text-color, inherit);
         }
+        .sub-info-row {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          margin-top: 4px;
+          flex-wrap: wrap;
+        }
         .age-info {
           font-size: 0.85rem;
           color: var(--secondary-text-color, #757575);
-        }
-        .badges-row {
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          margin-top: 4px;
-          flex-wrap: wrap;
         }
         .badge {
           font-size: 0.72rem;
@@ -561,23 +566,9 @@ class BirthdaysCard extends HTMLElement {
           align-items: center;
           gap: 4px;
         }
-        .badge-special {
-          background: #fef08a;
-          color: #854d0e;
-        }
-        .badge-important {
-          background: #f3e8ff;
-          color: #6b21a8;
-          font-weight: 700;
-        }
         .badge-gift-needed {
           background: #ffedd5;
           color: #c2410c;
-          cursor: pointer;
-        }
-        .badge-gift-ok {
-          background: #dcfce7;
-          color: #15803d;
           cursor: pointer;
         }
         .notes-row {
@@ -591,56 +582,34 @@ class BirthdaysCard extends HTMLElement {
         }
         .birthday-right {
           display: flex;
-          flex-direction: column;
-          align-items: flex-end;
-          gap: 6px;
+          align-items: center;
           flex-shrink: 0;
         }
-        .countdown-pill {
-          padding: 4px 10px;
-          border-radius: 12px;
-          font-size: 0.8rem;
-          font-weight: 600;
-          white-space: nowrap;
-        }
-        .countdown-today {
-          background: var(--birthdays-color-today, #F44336);
-          color: #ffffff;
-          animation: pulseToday 2s infinite ease-in-out;
-        }
-        .countdown-upcoming {
-          background: var(--birthdays-color-upcoming, #FFC107);
-          color: #212121;
-          font-weight: 600;
-        }
-        .countdown-tomorrow {
-          background: var(--birthdays-color-upcoming, #FFC107);
-          color: #212121;
-          font-weight: 600;
-        }
-        .countdown-normal {
-          background: rgba(0, 0, 0, 0.06);
-          color: var(--primary-text-color, inherit);
-        }
-        .action-btns {
+        .actions {
           display: flex;
           gap: 4px;
+          flex-shrink: 0;
         }
-        .action-icon-btn {
+        .action-btn {
           background: transparent;
           border: none;
-          color: var(--secondary-text-color, #888);
+          padding: 8px;
+          border-radius: 50%;
           cursor: pointer;
-          padding: 4px;
-          border-radius: 4px;
+          color: var(--secondary-text-color);
+          transition: background-color 0.2s, color 0.2s;
           display: flex;
           align-items: center;
           justify-content: center;
-          transition: color 0.15s ease, background 0.15s ease;
+          width: 40px;
+          height: 40px;
         }
-        .action-icon-btn:hover {
-          color: var(--primary-text-color, #212121);
-          background: rgba(0, 0, 0, 0.05);
+        .action-btn:hover {
+          background-color: var(--secondary-background-color);
+          color: var(--primary-text-color);
+        }
+        .btn-edit {
+          color: var(--info-color, #2196F3);
         }
         .empty-state {
           text-align: center;
@@ -655,26 +624,6 @@ class BirthdaysCard extends HTMLElement {
           font-size: 2.5rem;
           opacity: 0.6;
         }
-        .toast {
-          position: absolute;
-          bottom: 16px;
-          left: 50%;
-          transform: translateX(-50%) translateY(50px);
-          background: rgba(33, 33, 33, 0.92);
-          color: #ffffff;
-          padding: 8px 18px;
-          border-radius: 20px;
-          font-size: 0.88rem;
-          opacity: 0;
-          transition: all 0.25s ease;
-          pointer-events: none;
-          z-index: 100;
-          backdrop-filter: blur(4px);
-        }
-        .toast.show {
-          opacity: 1;
-          transform: translateX(-50%) translateY(0);
-        }
       </style>
     `;
   }
@@ -688,32 +637,45 @@ class BirthdaysCard extends HTMLElement {
 
     const showAdd = this._config.show_add !== false;
     const showSearch = this._config.show_search !== false;
-    const upcomingLimit = this._config.upcoming_days || this._settings.upcoming_days || 30;
-    const colorToday = this._settings?.color_today || '#F44336';
-    const colorUpcoming = this._settings?.color_upcoming || '#FFC107';
+    const isDarkMode = Boolean(this._hass?.themes?.darkMode);
+    const themeSuffix = isDarkMode ? 'dark' : 'light';
+    const colorToday = this._settings?.[`color_today_${themeSuffix}`]
+      || this._settings?.color_today
+      || (isDarkMode ? '#EF5350' : '#F44336');
+    const colorUpcoming = this._settings?.[`color_upcoming_${themeSuffix}`]
+      || this._settings?.color_upcoming
+      || (isDarkMode ? '#FFD54F' : '#FFC107');
+    const colorNormal = this._settings?.[`color_normal_${themeSuffix}`]
+      || this._settings?.color_normal
+      || (isDarkMode ? '#9E9E9E' : '#757575');
+    const transparencyToday = this._settings?.[`transparency_today_${themeSuffix}`] ?? 8;
+    const transparencyUpcoming = this._settings?.[`transparency_upcoming_${themeSuffix}`] ?? 8;
+    const transparencyNormal = this._settings?.[`transparency_normal_${themeSuffix}`] ?? 5;
 
+    const upcomingThreshold = this._settings?.upcoming_days || 30;
+    const cardFiltered = this._birthdays.filter((b) => matchesCardFilter(b, this._config, upcomingThreshold));
+    const hasToday = cardFiltered.some((b) => Boolean(b.is_today));
+    const hasUpcoming = cardFiltered.some(
+      (b) => !b.is_today && b.days_until > 0 && b.days_until <= upcomingThreshold
+    );
+    const headerIconState = hasToday ? 'is-today' : (hasUpcoming ? 'is-upcoming' : '');
     const filtered = this._filterBirthdays();
 
-    // Counts for filter pills
-    const countToday = this._birthdays.filter((b) => b.is_today).length;
-    const countUpcoming = this._birthdays.filter(
-      (b) => !b.is_today && b.days_until > 0 && b.days_until <= upcomingLimit
-    ).length;
-    const countGift = this._birthdays.filter((b) => b.gift_needed).length;
-    const countVip = this._birthdays.filter((b) => b.is_important).length;
-    const countAll = this._birthdays.length;
-
-    // Celebration banner
-    const todayBirthdays = this._birthdays.filter((b) => b.is_today);
-
-    let html = this._getStyles(colorToday, colorUpcoming);
+    let html = this._getStyles(
+      colorToday,
+      colorUpcoming,
+      colorNormal,
+      transparencyToday,
+      transparencyUpcoming,
+      transparencyNormal
+    );
 
     html += `
       <ha-card>
         <!-- Header -->
         <div class="header">
           <div class="title-area">
-            <ha-icon class="title-icon" icon="mdi:cake-variant"></ha-icon>
+            <ha-icon class="title-icon ${headerIconState}" icon="mdi:cake-variant"></ha-icon>
             <span>${displayTitle}</span>
           </div>
 
@@ -725,9 +687,14 @@ class BirthdaysCard extends HTMLElement {
             ` : ''}
 
             ${showAdd ? `
-              <button class="add-btn" id="btn-add-trigger">
+              <button
+                type="button"
+                class="add-btn"
+                id="btn-add-trigger"
+                title="${this.localize('modal_add_title')}"
+                aria-label="${this.localize('modal_add_title')}"
+              >
                 <ha-icon icon="mdi:plus"></ha-icon>
-                <span>${this.localize('btn_add_birthday')}</span>
               </button>
             ` : ''}
           </div>
@@ -746,47 +713,6 @@ class BirthdaysCard extends HTMLElement {
           </div>
         ` : ''}
 
-        <!-- Multi-select Filter Pills in order: Heute, Bevorstehend, Geschenk benötigt, VIP, Alle -->
-        <div class="tabs">
-          <div class="tab tab-today ${this._activeFilters.has('today') ? 'active' : ''} ${countToday > 0 ? 'tab-today-glow' : ''}" data-filter="today">
-            <span>🎉 ${this.localize('filter_today')}</span>
-            <span class="tab-badge">${countToday}</span>
-          </div>
-
-          <div class="tab tab-upcoming ${this._activeFilters.has('upcoming') ? 'active' : ''}" data-filter="upcoming">
-            <span>${this.localize('filter_upcoming')}</span>
-            <span class="tab-badge">${countUpcoming}</span>
-          </div>
-
-          <div class="tab tab-gift ${this._activeFilters.has('gift') ? 'active' : ''}" data-filter="gift">
-            <span>🎁 ${this.localize('filter_gift')}</span>
-            <span class="tab-badge">${countGift}</span>
-          </div>
-
-          <div class="tab tab-vip ${this._activeFilters.has('vip') ? 'active' : ''}" data-filter="vip">
-            <span>⭐ ${this.localize('filter_vip')}</span>
-            <span class="tab-badge">${countVip}</span>
-          </div>
-
-          <div class="tab tab-all ${this._activeFilters.has('all') ? 'active' : ''}" data-filter="all">
-            <span>${this.localize('filter_all')}</span>
-            <span class="tab-badge">${countAll}</span>
-          </div>
-        </div>
-
-        <!-- Celebration Banner if today has birthdays -->
-        ${todayBirthdays.length > 0 && !this._activeFilters.has('today') ? `
-          <div class="celebration-banner">
-            <div class="celebration-icon">🎂</div>
-            <div class="celebration-text">
-              <div class="celebration-title">${this.localize('countdown_today')}</div>
-              <div class="celebration-subtitle">
-                ${todayBirthdays.map(b => b.name + (b.age_turning ? ` (${b.age_turning})` : '')).join(', ')}
-              </div>
-            </div>
-          </div>
-        ` : ''}
-
         <!-- Birthday List -->
         <div class="birthday-list">
           ${filtered.length === 0 ? `
@@ -799,9 +725,6 @@ class BirthdaysCard extends HTMLElement {
 
         <!-- Modals -->
         <birthday-modal id="modal-birthday"></birthday-modal>
-
-        <!-- Toast Feedback -->
-        <div class="toast" id="toast"></div>
       </ha-card>
     `;
 
@@ -816,20 +739,9 @@ class BirthdaysCard extends HTMLElement {
   _renderBirthdayItem(b) {
     const monthStr = this._getMonthAbbreviation(b.month);
     const dayStr = b.day < 10 ? `0${b.day}` : `${b.day}`;
-    const upcomingLimit = this._config.upcoming_days || this._settings.upcoming_days || 30;
-
-    // Countdown Badge
-    let countdownClass = 'countdown-normal';
-    let countdownText = this.localize('countdown_days', { days: b.days_until });
-    if (b.is_today) {
-      countdownClass = 'countdown-today';
-      countdownText = this.localize('countdown_today');
-    } else if (b.days_until === 1) {
-      countdownClass = 'countdown-tomorrow';
-      countdownText = this.localize('countdown_tomorrow');
-    } else if (b.days_until > 0 && b.days_until <= upcomingLimit) {
-      countdownClass = 'countdown-upcoming';
-    }
+    const upcomingLimit = this._settings?.upcoming_days || 30;
+    const isUpcoming = !b.is_today && b.days_until > 0 && b.days_until <= upcomingLimit;
+    const stateClass = b.is_today ? 'is-today' : (isUpcoming ? 'is-upcoming' : '');
 
     // Age text
     let ageText = '';
@@ -840,56 +752,59 @@ class BirthdaysCard extends HTMLElement {
     }
 
     return `
-      <div class="birthday-item ${b.is_today ? 'is-today' : ''}">
-        <!-- Date Badge -->
-        <div class="date-badge ${b.is_today ? 'is-today' : ''}">
+      <div class="birthday-item ${stateClass}">
+        <!-- Date Badge with top-right Star Badge for special/VIP days -->
+        <div class="date-badge ${stateClass}">
           <span class="date-badge-month">${monthStr}</span>
           <span class="date-badge-day">${dayStr}</span>
+          ${(b.is_special || b.is_important) ? `
+            <span class="date-star-badge"><ha-icon icon="mdi:star"></ha-icon></span>
+          ` : ''}
         </div>
 
-        <!-- Info Column -->
+        <!-- Info Column: Name alone on top, Age + Gift below -->
         <div class="birthday-content">
           <div class="person-name-row">
             <span class="person-name">${b.name}</span>
-            ${ageText ? `<span class="age-info">(${ageText})</span>` : ''}
           </div>
 
-          <!-- Badges -->
-          <div class="badges-row">
-            ${b.is_special ? `<span class="badge badge-special">${this.localize('badge_special')}</span>` : ''}
-            ${b.is_important ? `<span class="badge badge-important">${this.localize('badge_vip')}</span>` : ''}
-            ${b.gift_needed ? `
-              <span class="badge badge-gift-needed" data-action="toggle-gift" data-id="${b.id}" data-status="true" title="Klicken zum Abhaken">
-                ${this.localize('badge_gift')}
-              </span>
-            ` : ''}
-          </div>
+          ${(ageText || b.gift_needed) ? `
+            <div class="sub-info-row">
+              ${ageText ? `<span class="age-info">${ageText}</span>` : ''}
+              ${b.gift_needed ? `
+                <span class="badge badge-gift-needed" data-action="toggle-gift" data-id="${b.id}" data-status="true" title="${this.localize('click_to_complete_gift')}">
+                  ${this.localize('badge_gift')}
+                </span>
+              ` : ''}
+            </div>
+          ` : ''}
 
           <!-- Notes -->
           ${b.notes ? `<div class="notes-row" title="${b.notes}">📝 ${b.notes}</div>` : ''}
         </div>
 
-        <!-- Right Side: Countdown & Actions -->
-        <div class="birthday-right">
-          <div class="countdown-pill ${countdownClass}">
-            ${countdownText}
+        <!-- Right Side: TaskOrganizer-style Edit Button only (Delete is in Edit Popup) -->
+        ${this._config.show_edit !== false ? `
+          <div class="birthday-right">
+            <div class="actions">
+              <button class="action-btn btn-edit" data-action="edit" data-id="${b.id}" title="${this.localize('btn_edit')}">
+                <ha-icon icon="mdi:pencil"></ha-icon>
+              </button>
+            </div>
           </div>
-
-          <div class="action-btns">
-            <button class="action-icon-btn" data-action="edit" data-id="${b.id}" title="${this.localize('btn_edit')}">
-              <ha-icon icon="mdi:pencil" style="--mdc-icon-size: 18px;"></ha-icon>
-            </button>
-            <button class="action-icon-btn" data-action="delete" data-id="${b.id}" data-name="${b.name}" title="${this.localize('btn_delete')}">
-              <ha-icon icon="mdi:delete-outline" style="--mdc-icon-size: 18px;"></ha-icon>
-            </button>
-          </div>
-        </div>
+        ` : ''}
       </div>
     `;
   }
 
   _attachEventListeners() {
     const root = this.shadowRoot;
+
+    // Modal events attached directly on the modal element inside shadow DOM
+    const modal = root.getElementById('modal-birthday');
+    modal?.addEventListener('birthday-saved', (e) => this._onBirthdaySaved(e));
+    modal?.addEventListener('birthday-deleted', (e) => this._onDeleteBirthday(e.detail.birthdayId, e.detail.name, e.detail.confirmed, e.detail.deleted));
+    modal?.addEventListener('show-toast', (e) => this._showToast(e.detail.message));
 
     // Add button
     root.getElementById('btn-add-trigger')?.addEventListener('click', () => this._openAddModal());
@@ -924,16 +839,6 @@ class BirthdaysCard extends HTMLElement {
       this._render();
     });
 
-    // Filter pill buttons (multi-select)
-    root.querySelectorAll('.tab').forEach((tabEl) => {
-      tabEl.addEventListener('click', () => {
-        const filterKey = tabEl.getAttribute('data-filter');
-        if (filterKey) {
-          this._toggleFilter(filterKey);
-        }
-      });
-    });
-
     // Action buttons inside birthday items
     root.querySelectorAll('[data-action]').forEach((el) => {
       el.addEventListener('click', (e) => {
@@ -956,51 +861,7 @@ class BirthdaysCard extends HTMLElement {
   }
 }
 
-customElements.define('birthdays-card', BirthdaysCard);
-
-// Global MutationObserver to compact Home Assistant's config flow / integration settings dialog
-(function initConfigFlowCompactStyler() {
-  if (typeof window === 'undefined') return;
-
-  function injectCompactStyles(dialog) {
-    if (!dialog || !dialog.shadowRoot) return;
-    const haDialog = dialog.shadowRoot.querySelector('ha-dialog');
-    if (!haDialog) return;
-
-    if (!haDialog.querySelector('#birthdays-dialog-compact-style')) {
-      const style = document.createElement('style');
-      style.id = 'birthdays-dialog-compact-style';
-      style.textContent = `
-        ha-form {
-          --ha-form-spacing: 10px;
-        }
-        ha-form > * {
-          margin-bottom: 12px !important;
-        }
-        ha-form > *:last-child {
-          margin-bottom: 0 !important;
-        }
-        ha-form .ha-form-field {
-          margin-bottom: 12px !important;
-          padding-top: 0 !important;
-          padding-bottom: 0 !important;
-        }
-        ha-selector-boolean {
-          padding: 4px 0 !important;
-          margin-bottom: 8px !important;
-        }
-      `;
-      haDialog.appendChild(style);
-    }
-  }
-
-  const observer = new MutationObserver(() => {
-    const flowDialog = document.querySelector('dialog-data-entry-flow');
-    if (flowDialog) {
-      injectCompactStyles(flowDialog);
-    }
-  });
-
-  observer.observe(document.body, { childList: true, subtree: true });
-})();
+if (!customElements.get('birthdays-card')) {
+  customElements.define('birthdays-card', BirthdaysCard);
+}
 

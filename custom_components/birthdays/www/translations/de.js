@@ -55,8 +55,25 @@ export const de = {
     card_editor_title: "Kartentitel",
     card_editor_show_add: "Button 'Eintrag hinzufügen' anzeigen",
     card_editor_show_search: "Such-Button anzeigen",
-    card_editor_days: "Vorlaufzeit in Tagen",
-    card_editor_default_filters: "Standard-Filter beim Start"
+    card_editor_show_edit: "Bearbeiten-Icon anzeigen",
+    card_editor_filter_by: "Filtern nach",
+    card_editor_filter_placeholder: "today, upcoming",
+    card_editor_filter_helper: "Optionen: today, upcoming, days[N] (z. B. days[2]), gift, vip, special, all – Kombinieren mit , (ODER) oder + (UND) – Ausschließen mit ! (z. B. days[14] + !gift)",
+    card_editor_show_header: "Überschrift anzeigen",
+    card_editor_show_add_button: "Hinzufügen anzeigen",
+    card_editor_max_items: "Maximale Anzahl Einträge",
+    timeline_title: "Geburtstags-Zeitstrahl",
+    timeline_today: "Heute",
+    timeline_tomorrow: "Morgen",
+    timeline_day_after_tomorrow: "Übermorgen",
+    timeline_in_days: "In {days} T.",
+    timeline_years: "{age} Jahre",
+    timeline_empty: "Keine anstehenden Geburtstage im gewählten Zeitraum",
+    invalid_day: "Ungültig",
+    notes_placeholder: "z. B. Buchgutschein, Parfüm...",
+    click_to_complete_gift: "Klicken zum Abhaken",
+    error_saving: "Fehler beim Speichern des Geburtstags",
+    error_deleting: "Fehler beim Löschen des Geburtstags"
   }
 };
 

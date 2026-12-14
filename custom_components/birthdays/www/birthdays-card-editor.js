@@ -1,5 +1,8 @@
 const _v = new URLSearchParams(import.meta.url.split('?')[1]).get('v') || Date.now();
-const { localize, renderSwitch, renderCheckbox } = await import(`./utils/i18n.js?v=${_v}`);
+const [{ localize, renderSwitch }, { getFilterString }] = await Promise.all([
+  import(`./utils/i18n.js?v=${_v}`),
+  import(`./utils/filters.js?v=${_v}`),
+]);
 
 /**
  * BirthdaysCardEditor - GUI configuration element for Lovelace card picker in standard Home Assistant design.
@@ -25,59 +28,39 @@ class BirthdaysCardEditor extends HTMLElement {
     const configValue = target.getAttribute('configValue');
     if (!configValue) return;
 
-    if (configValue.startsWith('df_')) {
-      const filterKey = configValue.replace('df_', '');
-      this._filterChanged(filterKey, target.checked);
-      return;
-    }
-
     let value = target.value;
     if (target.tagName.toLowerCase() === 'ha-switch' || target.tagName.toLowerCase() === 'ha-checkbox' || target.type === 'checkbox') {
       value = target.checked;
-    } else if (configValue === 'upcoming_days') {
-      value = parseInt(value, 10) || 30;
+    } else if (configValue === 'filter_by') {
+      value = value !== undefined && value !== null ? String(value) : '';
     }
 
-    this._config = {
+    const updated = {
       ...this._config,
       [configValue]: value,
     };
-
-    this.dispatchEvent(new CustomEvent('config-changed', {
-      detail: { config: this._config },
-      bubbles: true,
-      composed: true,
-    }));
-  }
-
-  _filterChanged(filterKey, checked) {
-    let current = Array.isArray(this._config.default_filters)
-      ? [...this._config.default_filters]
-      : ['today', 'upcoming'];
-
-    if (checked) {
-      if (filterKey === 'all') {
-        current = ['all'];
-      } else {
-        current = current.filter(k => k !== 'all');
-        if (!current.includes(filterKey)) current.push(filterKey);
-      }
-    } else {
-      current = current.filter(k => k !== filterKey);
-      if (current.length === 0) current = ['all'];
+    delete updated.upcoming_days;
+    if (configValue === 'filter_by') {
+      delete updated.filters;
+      delete updated.default_filters;
     }
 
-    this._config = {
-      ...this._config,
-      default_filters: current,
-    };
+    if (
+      this._config[configValue] === value &&
+      !('upcoming_days' in this._config) &&
+      !('filters' in this._config) &&
+      !('default_filters' in this._config)
+    ) {
+      return;
+    }
+
+    this._config = updated;
 
     this.dispatchEvent(new CustomEvent('config-changed', {
       detail: { config: this._config },
       bubbles: true,
       composed: true,
     }));
-    this._updateUI();
   }
 
   _render() {
@@ -88,15 +71,13 @@ class BirthdaysCardEditor extends HTMLElement {
     }
 
     const title = this._config.title !== undefined ? this._config.title : '';
-    const upcomingDays = this._config.upcoming_days !== undefined ? this._config.upcoming_days : 30;
     const showAdd = this._config.show_add !== false;
     const showSearch = this._config.show_search !== false;
-    const defaultFilters = Array.isArray(this._config.default_filters)
-      ? this._config.default_filters
-      : ['today', 'upcoming'];
+    const showEdit = this._config.show_edit !== false;
+    const filterStr = getFilterString(this._config);
 
     this.innerHTML = `
-      <div class="card-config" style="display: flex; flex-direction: column; gap: 16px; padding: 8px 0;">
+      <div class="card-config">
         <ha-input
           label="${this.localize('card_editor_title')}"
           value="${title}"
@@ -105,51 +86,20 @@ class BirthdaysCardEditor extends HTMLElement {
           style="width: 100%;"
         ></ha-input>
 
-        <ha-input
-          label="${this.localize('card_editor_days')}"
-          type="number"
-          min="1"
-          max="365"
-          value="${upcomingDays}"
-          configValue="upcoming_days"
-          style="width: 100%;"
-        ></ha-input>
-
-        <!-- Default startup filters -->
-        <div style="display: flex; flex-direction: column; gap: 8px;">
-          <div style="font-size: 0.88rem; font-weight: 500; color: var(--secondary-text-color);">
-            ${this.localize('card_editor_default_filters')}
-          </div>
-          <div style="display: flex; flex-direction: column; gap: 8px; padding-left: 4px;">
-            ${renderCheckbox({
-              label: this.localize('filter_today'),
-              checked: defaultFilters.includes('today'),
-              configValue: 'df_today'
-            })}
-            ${renderCheckbox({
-              label: this.localize('filter_upcoming'),
-              checked: defaultFilters.includes('upcoming'),
-              configValue: 'df_upcoming'
-            })}
-            ${renderCheckbox({
-              label: this.localize('filter_gift'),
-              checked: defaultFilters.includes('gift'),
-              configValue: 'df_gift'
-            })}
-            ${renderCheckbox({
-              label: this.localize('filter_vip'),
-              checked: defaultFilters.includes('vip'),
-              configValue: 'df_vip'
-            })}
-            ${renderCheckbox({
-              label: this.localize('filter_all'),
-              checked: defaultFilters.includes('all'),
-              configValue: 'df_all'
-            })}
-          </div>
+        <!-- Text Filter Input (TaskOrganizer style, left-aligned) -->
+        <div class="filter-field">
+          <ha-input
+            label="${this.localize('card_editor_filter_by')}"
+            placeholder="${this.localize('card_editor_filter_placeholder')}"
+            value="${filterStr}"
+            configValue="filter_by"
+            style="width: 100%;"
+          ></ha-input>
+          <div class="filter-helper">${this.localize('card_editor_filter_helper')}</div>
         </div>
 
-        <div style="display: flex; flex-direction: column; gap: 14px; margin-top: 8px;">
+        <!-- Left-aligned Toggles -->
+        <div class="toggle-list">
           ${renderSwitch({
             label: this.localize('card_editor_show_add'),
             checked: showAdd,
@@ -160,15 +110,57 @@ class BirthdaysCardEditor extends HTMLElement {
             checked: showSearch,
             configValue: 'show_search'
           })}
+          ${renderSwitch({
+            label: this.localize('card_editor_show_edit'),
+            checked: showEdit,
+            configValue: 'show_edit'
+          })}
         </div>
       </div>
       <style>
+        .card-config {
+          display: flex;
+          flex-direction: column;
+          align-items: stretch;
+          text-align: left;
+          gap: 14px;
+          padding: 8px 0;
+          width: 100%;
+          box-sizing: border-box;
+        }
         .card-config ha-input {
           display: block;
+          width: 100%;
+          min-width: 0;
+          box-sizing: border-box;
         }
-        .card-config ha-switch, .card-config ha-checkbox, .card-config ha-formfield {
+        .card-config .filter-field {
+          display: block;
+          width: 100%;
+          text-align: left;
+          box-sizing: border-box;
+        }
+        .filter-helper {
+          font-size: 0.78rem;
+          line-height: 1.35;
+          color: var(--secondary-text-color, #757575);
+          margin-top: 4px;
+          text-align: left;
+        }
+        .toggle-list {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 12px;
+          width: 100%;
+          margin-top: 4px;
+        }
+        .birthdays-switch-row {
           display: flex;
           align-items: center;
+          justify-content: flex-start;
+          width: 100%;
+          text-align: left;
         }
       </style>
     `;
@@ -186,20 +178,22 @@ class BirthdaysCardEditor extends HTMLElement {
 
   _updateUI() {
     if (!this._rendered) return;
-    const defaultFilters = Array.isArray(this._config.default_filters)
-      ? this._config.default_filters
-      : ['today', 'upcoming'];
+    const filterStr = getFilterString(this._config);
 
     this.querySelectorAll('[configValue]').forEach(el => {
       const key = el.getAttribute('configValue');
-      if (key.startsWith('df_')) {
-        const fKey = key.replace('df_', '');
-        el.checked = defaultFilters.includes(fKey);
-      } else {
-        const value = this._config[key];
-        if (el.tagName.toLowerCase() === 'ha-switch' || el.tagName.toLowerCase() === 'ha-checkbox') {
-          el.checked = value !== false;
-        } else if (value !== undefined) {
+      if (key === 'filter_by') {
+        if (typeof document === 'undefined' || document.activeElement !== el) {
+          if (el.value !== filterStr) el.value = filterStr;
+        }
+        return;
+      }
+
+      const value = this._config[key];
+      if (el.tagName.toLowerCase() === 'ha-switch' || el.tagName.toLowerCase() === 'ha-checkbox') {
+        el.checked = value !== false;
+      } else if (value !== undefined) {
+        if (typeof document === 'undefined' || document.activeElement !== el) {
           el.value = value;
         }
       }
@@ -207,4 +201,6 @@ class BirthdaysCardEditor extends HTMLElement {
   }
 }
 
-customElements.define('birthdays-card-editor', BirthdaysCardEditor);
+if (!customElements.get('birthdays-card-editor')) {
+  customElements.define('birthdays-card-editor', BirthdaysCardEditor);
+}
