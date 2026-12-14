@@ -44,6 +44,8 @@ Both frontend modules (`birthdays-card.js` and `birthdays-timeline-card.js`) are
 
 ### 1. Birthdays Card (`custom:birthdays-card`)
 
+<img width="389" height="272" alt="image" src="https://github.com/user-attachments/assets/eb8b164a-0ad2-40df-abe1-a4ed961fa229" />
+
 Displays birthdays in a structured vertical list with search, gift status toggling, and an add/edit modal.
 
 #### YAML Configuration
@@ -70,6 +72,8 @@ show_edit: true
 ---
 
 ### 2. Birthday Timeline Card (`custom:birthdays-timeline-card`)
+
+<img width="387" height="166" alt="image" src="https://github.com/user-attachments/assets/749868eb-2d52-43ae-a547-cbe33541d749" />
 
 Displays upcoming birthdays along a compact Mushroom-style horizontal timeline.
 
@@ -126,6 +130,8 @@ Both cards share the same text-based filter engine in the **Filter by** field:
 ---
 
 ## Options Flow (Gear Icon)
+
+<img width="447" height="291" alt="image" src="https://github.com/user-attachments/assets/efb17b7e-db10-4264-9560-5de691afb640" />
 
 Go to **Settings** > **Devices & Services** > **Birthdays** > **Configure** to open the options menu:
 
