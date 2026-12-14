@@ -12,5 +12,8 @@
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/patrickvonwiegen/Birthdays/issues",
   "requirements": [],
-  "version": "1.0.0"
+  "version": "1.0.0",
+  "categories": [
+    "helpers"
+  ]
 }
