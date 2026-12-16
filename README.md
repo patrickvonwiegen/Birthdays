@@ -88,6 +88,7 @@ filter_by: "days[90]"
 max_items: 10
 show_header: true
 show_add: false
+default_expanded: true
 ```
 
 #### Configuration Options
@@ -97,8 +98,9 @@ show_add: false
 | `title` | `string` | Localized `"Birthday Timeline"` / `"Geburtstags-Zeitstrahl"` | Card header title. |
 | `filter_by` | `string` | `"days[90]"` (stub) / `"today, upcoming"` | Filter expression (see [Filter Syntax](#filter-syntax-filter_by)). |
 | `max_items` | `number` | `10` | Maximum number of birthday nodes displayed (`1–50`). |
-| `show_header` | `boolean` | `true` | Shows or hides the header icon and title. |
+| `show_header` | `boolean` | `true` | Shows or hides the collapsible header (icon, title, subtext, and expand/collapse button). |
 | `show_add` | `boolean` | `false` | Shows the circular `+` button in the header. |
+| `default_expanded` | `boolean` | `true` | Controls whether the timeline is expanded (`true`) or collapsed (`false`) by default. |
 
 ---
 
