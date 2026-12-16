@@ -11,7 +11,7 @@
 ## Features
 
 * **Two Lovelace Cards**:
-  * **Birthdays Card (`custom:birthdays-card`)**: List view with live search, dynamic header icon, gift toggle, and add/edit modal.
+  * **Birthdays Card (`custom:birthdays-card`)**: List view with live search, pagination, dynamic header icon, gift toggle, and add/edit modal.
   * **Birthday Timeline Card (`custom:birthdays-timeline-card`)**: Mushroom-style horizontal scrollable timeline with countdown pills, initials circles, and corner status badges.
 * **Powerful `filter_by` Syntax**: Combine tokens using `,` (OR), `+` (AND), `!` (exclude), and `days[N]` day ranges (e.g. `days[14], !gift` or `days[30] + vip`).
 * **Calendar & Sensors**: Exposes an all-day calendar entity (`calendar.birthdays`) and three sensor entities for totals, upcoming birthdays, and today's birthdays.
@@ -54,6 +54,7 @@ Displays birthdays in a structured vertical list with search, gift status toggli
 type: custom:birthdays-card
 title: "Geburtstage"
 filter_by: "today, upcoming"
+items_per_page: 10
 show_add: true
 show_search: true
 show_edit: true
@@ -65,6 +66,7 @@ show_edit: true
 | :--- | :--- | :--- | :--- |
 | `title` | `string` | Localized `"Birthdays"` / `"Geburtstage"` | Card header title. |
 | `filter_by` | `string` | `"today, upcoming"` | Filter expression (see [Filter Syntax](#filter-syntax-filter_by)). |
+| `items_per_page` | `number` | `10` | Number of birthdays displayed per page (`0` disables pagination). |
 | `show_add` | `boolean` | `true` | Shows the `+` icon button in the top right header. |
 | `show_search` | `boolean` | `true` | Shows the magnifying glass button to toggle live search (name, date, month, age, notes). |
 | `show_edit` | `boolean` | `true` | Shows the pencil edit button on each entry (delete is inside the edit dialog). |
@@ -73,7 +75,10 @@ show_edit: true
 
 ### 2. Birthday Timeline Card (`custom:birthdays-timeline-card`)
 
-<img width="387" height="166" alt="image" src="https://github.com/user-attachments/assets/749868eb-2d52-43ae-a547-cbe33541d749" />
+<img width="389" height="60" alt="image" src="https://github.com/user-attachments/assets/c89b52c0-33f2-4ea3-b214-a965110ce848" /> <br>
+
+<img width="395" height="164" alt="image" src="https://github.com/user-attachments/assets/3ebabc19-46cb-4b92-87a6-d4b1eb3e70cf" />
+
 
 Displays upcoming birthdays along a compact Mushroom-style horizontal timeline.
 
@@ -86,6 +91,7 @@ filter_by: "days[90]"
 max_items: 10
 show_header: true
 show_add: false
+default_expanded: true
 ```
 
 #### Configuration Options
@@ -95,8 +101,9 @@ show_add: false
 | `title` | `string` | Localized `"Birthday Timeline"` / `"Geburtstags-Zeitstrahl"` | Card header title. |
 | `filter_by` | `string` | `"days[90]"` (stub) / `"today, upcoming"` | Filter expression (see [Filter Syntax](#filter-syntax-filter_by)). |
 | `max_items` | `number` | `10` | Maximum number of birthday nodes displayed (`1–50`). |
-| `show_header` | `boolean` | `true` | Shows or hides the header icon and title. |
+| `show_header` | `boolean` | `true` | Shows or hides the collapsible header (icon, title, subtext, and expand/collapse button). |
 | `show_add` | `boolean` | `false` | Shows the circular `+` button in the header. |
+| `default_expanded` | `boolean` | `true` | Controls whether the timeline is expanded (`true`) or collapsed (`false`) by default. |
 
 ---
 

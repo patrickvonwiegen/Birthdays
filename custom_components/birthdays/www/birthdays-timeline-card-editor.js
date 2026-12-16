@@ -78,6 +78,7 @@ class BirthdaysTimelineCardEditor extends HTMLElement {
     const maxItems = this._config.max_items !== undefined ? this._config.max_items : 10;
     const showHeader = this._config.show_header !== false;
     const showAdd = this._config.show_add === true;
+    const defaultExpanded = this._config.default_expanded !== false;
     const filterStr = getFilterString(this._config);
 
     this.innerHTML = `
@@ -123,6 +124,11 @@ class BirthdaysTimelineCardEditor extends HTMLElement {
             label: this.localize('card_editor_show_add_button'),
             checked: showAdd,
             configValue: 'show_add'
+          })}
+          ${renderSwitch({
+            label: this.localize('card_editor_default_expanded'),
+            checked: defaultExpanded,
+            configValue: 'default_expanded'
           })}
         </div>
       </div>

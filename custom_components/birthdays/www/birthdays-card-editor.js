@@ -31,14 +31,23 @@ class BirthdaysCardEditor extends HTMLElement {
     let value = target.value;
     if (target.tagName.toLowerCase() === 'ha-switch' || target.tagName.toLowerCase() === 'ha-checkbox' || target.type === 'checkbox') {
       value = target.checked;
+    } else if (configValue === 'items_per_page') {
+      if (value === '' || value === null || value === undefined) {
+        value = undefined;
+      } else {
+        const parsed = parseInt(value, 10);
+        value = Number.isNaN(parsed) ? undefined : Math.max(0, parsed);
+      }
     } else if (configValue === 'filter_by') {
       value = value !== undefined && value !== null ? String(value) : '';
     }
 
-    const updated = {
-      ...this._config,
-      [configValue]: value,
-    };
+    const updated = { ...this._config };
+    if (value === undefined) {
+      delete updated[configValue];
+    } else {
+      updated[configValue] = value;
+    }
     delete updated.upcoming_days;
     if (configValue === 'filter_by') {
       delete updated.filters;
@@ -71,6 +80,7 @@ class BirthdaysCardEditor extends HTMLElement {
     }
 
     const title = this._config.title !== undefined ? this._config.title : '';
+    const itemsPerPage = this._config.items_per_page !== undefined ? this._config.items_per_page : 10;
     const showAdd = this._config.show_add !== false;
     const showSearch = this._config.show_search !== false;
     const showEdit = this._config.show_edit !== false;
@@ -83,6 +93,15 @@ class BirthdaysCardEditor extends HTMLElement {
           value="${title}"
           placeholder="${this.localize('title')}"
           configValue="title"
+          style="width: 100%;"
+        ></ha-input>
+
+        <ha-input
+          label="${this.localize('card_editor_items_per_page')}"
+          type="number"
+          min="0"
+          value="${itemsPerPage}"
+          configValue="items_per_page"
           style="width: 100%;"
         ></ha-input>
 
@@ -182,6 +201,7 @@ class BirthdaysCardEditor extends HTMLElement {
 
     this.querySelectorAll('[configValue]').forEach(el => {
       const key = el.getAttribute('configValue');
+      const value = this._config[key];
       if (key === 'filter_by') {
         if (typeof document === 'undefined' || document.activeElement !== el) {
           if (el.value !== filterStr) el.value = filterStr;
@@ -189,7 +209,14 @@ class BirthdaysCardEditor extends HTMLElement {
         return;
       }
 
-      const value = this._config[key];
+      if (key === 'items_per_page') {
+        const displayVal = value !== undefined && value !== null ? value : 10;
+        if (typeof document === 'undefined' || document.activeElement !== el) {
+          if (String(el.value) !== String(displayVal)) el.value = displayVal;
+        }
+        return;
+      }
+
       if (el.tagName.toLowerCase() === 'ha-switch' || el.tagName.toLowerCase() === 'ha-checkbox') {
         el.checked = value !== false;
       } else if (value !== undefined) {

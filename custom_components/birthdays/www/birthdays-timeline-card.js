@@ -27,6 +27,7 @@ class BirthdaysTimelineCard extends HTMLElement {
     this._settings = { upcoming_days: 30 };
     this._activeFilters = new Set(['today', 'upcoming']);
     this._unsubEvents = null;
+    this._expanded = undefined;
 
     this.addEventListener('birthday-saved', (e) => this._onBirthdaySaved(e));
     this.addEventListener('birthday-deleted', (e) => this._onDeleteBirthday(e.detail.birthdayId, e.detail.name, e.detail.confirmed, e.detail.deleted));
@@ -42,6 +43,7 @@ class BirthdaysTimelineCard extends HTMLElement {
       title: localize(hass, 'timeline_title'),
       show_header: true,
       show_add: false,
+      default_expanded: true,
       max_items: 10,
       filter_by: "days[90]",
     };
@@ -51,13 +53,22 @@ class BirthdaysTimelineCard extends HTMLElement {
     if (!config) {
       throw new Error("Invalid configuration");
     }
+    const prevDefaultExpanded = this._config?.default_expanded;
+    const nextDefaultExpanded = config.default_expanded !== false;
+
     this._config = {
       title: config.title,
       show_header: config.show_header !== false,
       show_add: config.show_add === true,
       max_items: config.max_items !== undefined ? config.max_items : 10,
       ...config,
+      default_expanded: nextDefaultExpanded,
     };
+
+    if (this._expanded === undefined || prevDefaultExpanded !== nextDefaultExpanded) {
+      this._expanded = nextDefaultExpanded;
+    }
+
     if (this._hass) {
       this._render();
     }
@@ -230,6 +241,77 @@ class BirthdaysTimelineCard extends HTMLElement {
     return list[dateObj.getDay()] || '';
   }
 
+  /**
+   * Escape HTML special characters for safe template interpolation.
+   * @param {string} value - Raw text to escape.
+   * @returns {string} Escaped HTML string.
+   */
+  _escapeHtml(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  /**
+   * Build the localized summary subtext for today's and upcoming birthdays.
+   * @param {Array<object>} items - Filtered birthday entries shown in the timeline.
+   * @returns {string} Localized summary text.
+   */
+  _buildSubtext(items) {
+    const todayItems = items.filter((b) => Boolean(b.is_today));
+    const upcomingItems = items.filter((b) => !b.is_today && b.days_until > 0);
+    const todayCount = todayItems.length;
+    const upcomingCount = upcomingItems.length;
+
+    if (todayCount === 0 && upcomingCount === 0) {
+      return this.localize('timeline_subtext_none');
+    }
+    if (todayCount === 0) {
+      return upcomingCount === 1
+        ? this.localize('timeline_subtext_upcoming_one')
+        : this.localize('timeline_subtext_upcoming_many', { count: upcomingCount });
+    }
+    if (todayCount === 1) {
+      const name = todayItems[0].name;
+      if (upcomingCount === 0) {
+        return this.localize('timeline_subtext_today_one', { name });
+      }
+      return upcomingCount === 1
+        ? this.localize('timeline_subtext_today_one_upcoming_one', { name })
+        : this.localize('timeline_subtext_today_one_upcoming_many', { name, count: upcomingCount });
+    }
+    if (upcomingCount === 0) {
+      return this.localize('timeline_subtext_today_many', { count: todayCount });
+    }
+    return upcomingCount === 1
+      ? this.localize('timeline_subtext_today_many_upcoming_one', { todayCount })
+      : this.localize('timeline_subtext_today_many_upcoming_many', { todayCount, upcomingCount });
+  }
+
+  /**
+   * Toggle the collapsed/expanded state of the timeline section smoothly.
+   */
+  _toggleExpanded() {
+    this._expanded = !this._expanded;
+    const isExpanded = Boolean(this._expanded);
+    const collapseEl = this.shadowRoot.getElementById('timeline-collapse');
+    const expandBtn = this.shadowRoot.getElementById('btn-expand-trigger');
+    const label = this.localize(isExpanded ? 'timeline_collapse' : 'timeline_expand');
+
+    if (collapseEl) {
+      collapseEl.classList.toggle('is-expanded', isExpanded);
+    }
+    if (expandBtn) {
+      expandBtn.classList.toggle('is-expanded', isExpanded);
+      expandBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+      expandBtn.setAttribute('title', label);
+      expandBtn.setAttribute('aria-label', label);
+    }
+  }
+
   _filterBirthdays() {
     const upcomingThreshold = this._settings?.upcoming_days ?? 30;
     const maxItems = this._config.max_items || 10;
@@ -260,7 +342,7 @@ class BirthdaysTimelineCard extends HTMLElement {
           --mush-normal-transparency: ${transparencyNormal}%;
         }
         ha-card {
-          padding: 14px 16px;
+          padding: 10px;
           border-radius: var(--ha-card-border-radius, 12px);
           box-shadow: var(--ha-card-box-shadow, none);
           background: var(--ha-card-background, var(--card-background-color, #ffffff));
@@ -272,12 +354,16 @@ class BirthdaysTimelineCard extends HTMLElement {
         .mush-header {
           display: flex;
           align-items: center;
-          gap: 12px;
-          margin-bottom: 12px;
+          gap: 10px;
+          margin-bottom: 0;
+        }
+        .mush-header.is-collapsible {
+          cursor: pointer;
+          user-select: none;
         }
         .mush-header.is-compact {
           justify-content: flex-end;
-          margin-bottom: 4px;
+          margin-bottom: 6px;
         }
         .mush-header-icon {
           width: 36px;
@@ -303,19 +389,38 @@ class BirthdaysTimelineCard extends HTMLElement {
           --mdc-icon-size: 20px;
           --icon-primary-color: currentColor;
         }
-        .mush-header-title {
+        .mush-header-info {
           flex: 1;
           min-width: 0;
-          font-size: 0.98rem;
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+        }
+        .mush-header-title {
+          font-size: 0.95rem;
           font-weight: 600;
           color: var(--primary-text-color, inherit);
-          line-height: 1.2;
+          line-height: 1.3;
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
         }
-        .mush-add-btn {
+        .mush-header-subtitle {
+          font-size: 0.78rem;
+          font-weight: 400;
+          color: var(--secondary-text-color, #757575);
+          line-height: 1.35;
+          margin-top: 1px;
+          overflow-wrap: break-word;
+        }
+        .mush-header-actions {
           margin-left: auto;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          flex-shrink: 0;
+        }
+        .mush-header-btn {
           flex-shrink: 0;
           width: 32px;
           height: 32px;
@@ -330,16 +435,46 @@ class BirthdaysTimelineCard extends HTMLElement {
           justify-content: center;
           transition: background 0.15s ease, color 0.15s ease, transform 0.1s ease;
         }
-        .mush-add-btn ha-icon {
+        .mush-header-btn ha-icon {
           --mdc-icon-size: 18px;
         }
-        .mush-add-btn:hover {
+        .mush-expand-btn ha-icon {
+          --mdc-icon-size: 20px;
+          transition: transform 0.22s ease;
+        }
+        .mush-expand-btn.is-expanded ha-icon {
+          transform: rotate(180deg);
+        }
+        .mush-header.is-collapsible:hover .mush-expand-btn,
+        .mush-header-btn:hover {
           background: color-mix(in srgb, var(--primary-color, #03a9f4) 16%, transparent);
           color: var(--primary-color, #03a9f4);
+        }
+        .mush-header-btn:hover {
           transform: scale(1.05);
         }
-        .mush-add-btn:active {
+        .mush-header-btn:active {
           transform: scale(0.96);
+        }
+        /* Collapsible Timeline Container */
+        .timeline-collapse {
+          display: grid;
+          grid-template-rows: 0fr;
+          opacity: 0;
+          margin-top: 0;
+          transition: grid-template-rows 0.22s ease, opacity 0.18s ease, margin-top 0.22s ease;
+        }
+        .timeline-collapse.is-expanded {
+          grid-template-rows: 1fr;
+          opacity: 1;
+          margin-top: 10px;
+        }
+        .timeline-collapse.no-header.is-expanded {
+          margin-top: 0;
+        }
+        .timeline-collapse-inner {
+          overflow: hidden;
+          min-height: 0;
         }
         /* Horizontal Timeline Track */
         .timeline-scroll {
@@ -435,7 +570,11 @@ class BirthdaysTimelineCard extends HTMLElement {
           display: none;
         }
         .timeline-node:last-child .node-axis-row::after {
-          display: none;
+          background: linear-gradient(
+            to right,
+            var(--divider-color, rgba(128, 128, 128, 0.25)) calc(var(--mush-icon-size) / 2),
+            transparent 100%
+          );
         }
         /* Mushroom Avatar / Icon Circle */
         .mush-circle {
@@ -548,6 +687,11 @@ class BirthdaysTimelineCard extends HTMLElement {
 
     const showHeader = this._config.show_header !== false;
     const showAdd = this._config.show_add === true;
+    const defaultExpanded = this._config.default_expanded !== false;
+    if (this._expanded === undefined) {
+      this._expanded = defaultExpanded;
+    }
+    const isExpanded = !showHeader || Boolean(this._expanded);
     const displayTitle = this._config.title !== undefined && this._config.title !== ''
       ? this._config.title
       : this.localize('timeline_title');
@@ -574,6 +718,8 @@ class BirthdaysTimelineCard extends HTMLElement {
       (b) => !b.is_today && b.days_until > 0 && b.days_until <= highlightLimit
     );
     const headerIconState = hasToday ? 'is-today' : (hasUpcoming ? 'is-upcoming' : '');
+    const subtext = this._buildSubtext(items);
+    const expandLabel = this.localize(isExpanded ? 'timeline_collapse' : 'timeline_expand');
 
     let html = this._getStyles(
       colorToday,
@@ -587,34 +733,55 @@ class BirthdaysTimelineCard extends HTMLElement {
     html += `
       <ha-card>
         ${(showHeader || showAdd) ? `
-          <div class="mush-header ${showHeader ? '' : 'is-compact'}">
+          <div class="mush-header ${showHeader ? 'is-collapsible' : 'is-compact'}" id="mush-header">
             ${showHeader ? `
               <div class="mush-header-icon ${headerIconState}">
                 <ha-icon icon="mdi:cake-variant"></ha-icon>
               </div>
-              <div class="mush-header-title">${displayTitle}</div>
+              <div class="mush-header-info">
+                <div class="mush-header-title">${this._escapeHtml(displayTitle)}</div>
+                <div class="mush-header-subtitle">${this._escapeHtml(subtext)}</div>
+              </div>
             ` : ''}
-            ${showAdd ? `
-              <button
-                type="button"
-                class="mush-add-btn"
-                id="btn-add-trigger"
-                title="${this.localize('modal_add_title')}"
-                aria-label="${this.localize('modal_add_title')}"
-              >
-                <ha-icon icon="mdi:plus"></ha-icon>
-              </button>
-            ` : ''}
+            <div class="mush-header-actions">
+              ${showAdd ? `
+                <button
+                  type="button"
+                  class="mush-header-btn"
+                  id="btn-add-trigger"
+                  title="${this._escapeHtml(this.localize('modal_add_title'))}"
+                  aria-label="${this._escapeHtml(this.localize('modal_add_title'))}"
+                >
+                  <ha-icon icon="mdi:plus"></ha-icon>
+                </button>
+              ` : ''}
+              ${showHeader ? `
+                <button
+                  type="button"
+                  class="mush-header-btn mush-expand-btn ${isExpanded ? 'is-expanded' : ''}"
+                  id="btn-expand-trigger"
+                  aria-expanded="${isExpanded ? 'true' : 'false'}"
+                  title="${this._escapeHtml(expandLabel)}"
+                  aria-label="${this._escapeHtml(expandLabel)}"
+                >
+                  <ha-icon icon="mdi:chevron-down"></ha-icon>
+                </button>
+              ` : ''}
+            </div>
           </div>
         ` : ''}
 
-        ${items.length === 0 ? `
-          <div class="empty-state">${this.localize('timeline_empty')}</div>
-        ` : `
-          <div class="timeline-scroll">
-            ${items.map((b) => this._renderNode(b, highlightLimit)).join('')}
+        <div class="timeline-collapse ${isExpanded ? 'is-expanded' : ''} ${showHeader ? '' : 'no-header'}" id="timeline-collapse">
+          <div class="timeline-collapse-inner">
+            ${items.length === 0 ? `
+              <div class="empty-state">${this.localize('timeline_empty')}</div>
+            ` : `
+              <div class="timeline-scroll">
+                ${items.map((b) => this._renderNode(b, highlightLimit)).join('')}
+              </div>
+            `}
           </div>
-        `}
+        </div>
 
         <birthday-modal id="modal-birthday"></birthday-modal>
       </ha-card>
@@ -622,7 +789,20 @@ class BirthdaysTimelineCard extends HTMLElement {
 
     this.shadowRoot.innerHTML = html;
 
-    this.shadowRoot.getElementById('btn-add-trigger')?.addEventListener('click', () => this._openAddModal());
+    this.shadowRoot.getElementById('btn-add-trigger')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this._openAddModal();
+    });
+
+    if (showHeader) {
+      this.shadowRoot.getElementById('btn-expand-trigger')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this._toggleExpanded();
+      });
+      this.shadowRoot.getElementById('mush-header')?.addEventListener('click', () => {
+        this._toggleExpanded();
+      });
+    }
 
     this.shadowRoot.querySelectorAll('.timeline-node').forEach((nodeEl) => {
       nodeEl.addEventListener('click', () => {
@@ -660,8 +840,10 @@ class BirthdaysTimelineCard extends HTMLElement {
       ? this.localize('timeline_years', { age: b.age_turning })
       : '';
 
+    const safeName = this._escapeHtml(b.name);
+
     return `
-      <div class="timeline-node" data-id="${b.id}" title="${b.name} (${pillText}${ageLabel ? ` · ${ageLabel}` : ''})">
+      <div class="timeline-node" data-id="${b.id}" title="${safeName} (${pillText}${ageLabel ? ` · ${ageLabel}` : ''})">
         <div class="node-pill ${stateClass}">${pillText}</div>
 
         <div class="node-axis-row">
@@ -672,7 +854,7 @@ class BirthdaysTimelineCard extends HTMLElement {
           </div>
         </div>
 
-        <div class="node-name">${b.name}</div>
+        <div class="node-name">${safeName}</div>
         <div class="node-secondary">${ageLabel || '&nbsp;'}</div>
       </div>
     `;
