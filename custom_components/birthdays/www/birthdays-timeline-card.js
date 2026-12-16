@@ -570,7 +570,11 @@ class BirthdaysTimelineCard extends HTMLElement {
           display: none;
         }
         .timeline-node:last-child .node-axis-row::after {
-          display: none;
+          background: linear-gradient(
+            to right,
+            var(--divider-color, rgba(128, 128, 128, 0.25)) calc(var(--mush-icon-size) / 2),
+            transparent 100%
+          );
         }
         /* Mushroom Avatar / Icon Circle */
         .mush-circle {
