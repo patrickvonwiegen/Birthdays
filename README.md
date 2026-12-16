@@ -75,7 +75,10 @@ show_edit: true
 
 ### 2. Birthday Timeline Card (`custom:birthdays-timeline-card`)
 
-<img width="387" height="166" alt="image" src="https://github.com/user-attachments/assets/749868eb-2d52-43ae-a547-cbe33541d749" />
+<img width="389" height="60" alt="image" src="https://github.com/user-attachments/assets/c89b52c0-33f2-4ea3-b214-a965110ce848" /> <br>
+
+<img width="395" height="164" alt="image" src="https://github.com/user-attachments/assets/3ebabc19-46cb-4b92-87a6-d4b1eb3e70cf" />
+
 
 Displays upcoming birthdays along a compact Mushroom-style horizontal timeline.
 
