@@ -1,0 +1,19 @@
+{
+  "domain": "birthdays",
+  "name": "Birthdays",
+  "categories": [
+    "helpers"
+  ],
+  "codeowners": [
+    "@patrickvonwiegen"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "http"
+  ],
+  "documentation": "https://github.com/patrickvonwiegen/Birthdays",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/patrickvonwiegen/Birthdays/issues",
+  "requirements": [],
+  "version": "1.0.0"
+}

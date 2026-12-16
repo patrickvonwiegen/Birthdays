@@ -1,0 +1,164 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Birthdays",
+        "description": "Richte die Birthdays-Integration ein, um Geburtstage, Countdowns, Meilensteine und Geschenke zu verwalten."
+      },
+      "add_entry": {
+        "title": "Geburtstag hinzufügen",
+        "description": "",
+        "data": {
+          "first_name": "Vorname",
+          "last_name": "Nachname",
+          "day": "Tag",
+          "month": "Monat",
+          "year": "Geburtsjahr",
+          "is_important": "Wichtig",
+          "gift_needed": "Geschenk notwendig",
+          "notes": "Notizen / Geschenk-Ideen"
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Es ist nur eine einzige Instanz von Birthdays zulässig.",
+      "birthday_added": "Geburtstag für {name} wurde erfolgreich hinzugefügt!"
+    },
+    "error": {
+      "required": "Dieses Feld ist erforderlich."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Birthdays Einstellungen",
+        "menu_options": {
+          "settings": "Allgemeine Einstellungen",
+          "add_birthday": "Geburtstag hinzufügen",
+          "import_csv": "Geburtstage importieren (CSV)",
+          "import_ical": "Geburtstage importieren (iCal / .ics)",
+          "export": "Geburtstage exportieren"
+        }
+      },
+      "settings": {
+        "title": "Allgemeine Einstellungen",
+        "data": {
+          "upcoming_days": "Vorlaufzeit für bevorstehende Geburtstage (Tage)",
+          "color_today_light": "Heute (Hell)",
+          "transparency_today_light": "Transparenz: Heute",
+          "color_upcoming_light": "Bevorstehend (Hell)",
+          "transparency_upcoming_light": "Transparenz: Bevorstehend",
+          "color_normal_light": "Nicht anstehend (Hell)",
+          "transparency_normal_light": "Transparenz: Nicht anstehend",
+          "color_today_dark": "Heute (Dunkel)",
+          "transparency_today_dark": "Transparenz: Heute",
+          "color_upcoming_dark": "Bevorstehend (Dunkel)",
+          "transparency_upcoming_dark": "Transparenz: Bevorstehend",
+          "color_normal_dark": "Nicht anstehend (Dunkel)",
+          "transparency_normal_dark": "Transparenz: Nicht anstehend",
+          "special_milestones": "Besondere Geburtstage / Meilensteine (z. B. 18, 20, 25, 30, 33...)"
+        }
+      },
+      "add_birthday": {
+        "title": "Geburtstag hinzufügen",
+        "data": {
+          "first_name": "Vorname",
+          "last_name": "Nachname",
+          "day": "Tag",
+          "month": "Monat",
+          "year": "Geburtsjahr",
+          "is_important": "Wichtig",
+          "gift_needed": "Geschenk notwendig",
+          "notes": "Notizen / Geschenk-Ideen"
+        }
+      },
+      "import_csv": {
+        "title": "Geburtstage aus CSV importieren",
+        "data": {
+          "csv_data": "CSV-Textinhalt",
+          "merge_mode": "Import-Modus"
+        }
+      },
+      "import_ical": {
+        "title": "Geburtstage aus iCal (.ics) importieren",
+        "data": {
+          "ical_data": "iCal (.ics)-Textinhalt",
+          "merge_mode": "Import-Modus"
+        }
+      },
+      "export": {
+        "title": "Geburtstage exportieren",
+        "description": "Aktuell werden {total} Geburtstage verwaltet. Der CSV-Inhalt kann unten kopiert werden.",
+        "data": {
+          "exported_csv": "CSV-Daten"
+        }
+      }
+    },
+    "error": {
+      "required": "Dieses Feld ist erforderlich.",
+      "empty_data": "Bitte gib Daten zum Importieren ein.",
+      "no_valid_entries": "Keine gültigen Geburtstagseinträge gefunden.",
+      "import_failed": "Fehler beim Importieren der Geburtstage."
+    }
+  },
+  "selector": {
+    "month": {
+      "options": {
+        "1": "1 - Januar",
+        "2": "2 - Februar",
+        "3": "3 - März",
+        "4": "4 - April",
+        "5": "5 - Mai",
+        "6": "6 - Juni",
+        "7": "7 - Juli",
+        "8": "8 - August",
+        "9": "9 - September",
+        "10": "10 - Oktober",
+        "11": "11 - November",
+        "12": "12 - Dezember"
+      }
+    },
+    "merge_mode": {
+      "options": {
+        "merge": "Zusammenführen (bestehende behalten)",
+        "replace": "Ersetzen (alle überschreiben)"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "all_birthdays": {
+        "name": "Gesamtliste"
+      },
+      "upcoming_birthdays": {
+        "name": "Bevorstehende Geburtstage"
+      },
+      "todays_birthdays": {
+        "name": "Heutige Geburtstage"
+      }
+    },
+    "calendar": {
+      "calendar": {
+        "name": "Geburtstagskalender"
+      }
+    }
+  },
+  "services": {
+    "add_birthday": {
+      "name": "Geburtstag hinzufügen",
+      "description": "Fügt einen neuen Geburtstagseintrag hinzu."
+    },
+    "update_birthday": {
+      "name": "Geburtstag bearbeiten",
+      "description": "Aktualisiert einen bestehenden Geburtstagseintrag."
+    },
+    "delete_birthday": {
+      "name": "Geburtstag löschen",
+      "description": "Löscht einen Geburtstagseintrag."
+    },
+    "import_birthdays": {
+      "name": "Geburtstage importieren",
+      "description": "Importiert Geburtstage aus CSV- oder iCal-Inhalten."
+    }
+  }
+}
