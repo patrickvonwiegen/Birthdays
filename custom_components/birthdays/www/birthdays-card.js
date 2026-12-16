@@ -26,6 +26,7 @@ class BirthdaysCard extends HTMLElement {
     this._birthdays = [];
     this._settings = { upcoming_days: 30 };
     this._activeFilters = new Set(['today', 'upcoming']);
+    this._currentPage = 1;
     this._searchTerm = '';
     this._searchVisible = false;
     this._unsubEvents = null;
@@ -43,6 +44,7 @@ class BirthdaysCard extends HTMLElement {
       show_add: true,
       show_search: true,
       show_edit: true,
+      items_per_page: 10,
       filter_by: "today, upcoming",
     };
   }
@@ -51,13 +53,28 @@ class BirthdaysCard extends HTMLElement {
     if (!config) {
       throw new Error("Invalid configuration");
     }
+    const prevFilterBy = this._config?.filter_by;
+    const prevItemsPerPage = this._config?.items_per_page;
+    const rawItemsPerPage = config.items_per_page;
+    const parsedItemsPerPage =
+      rawItemsPerPage !== undefined && rawItemsPerPage !== null && rawItemsPerPage !== ''
+        ? Number(rawItemsPerPage)
+        : 10;
+    const itemsPerPage = Number.isFinite(parsedItemsPerPage) && parsedItemsPerPage >= 0
+      ? Math.floor(parsedItemsPerPage)
+      : 10;
+
     this._config = {
       title: config.title,
       show_add: config.show_add !== false,
       show_search: config.show_search !== false,
       show_edit: config.show_edit !== false,
       ...config,
+      items_per_page: itemsPerPage,
     };
+    if (this._config.filter_by !== prevFilterBy || this._config.items_per_page !== prevItemsPerPage) {
+      this._currentPage = 1;
+    }
     if (this._hass) {
       this._render();
     }
@@ -245,6 +262,33 @@ class BirthdaysCard extends HTMLElement {
 
     // Text-configured card filter (supports comma-separated tokens & !negations)
     return list.filter((b) => matchesCardFilter(b, this._config, upcomingThreshold));
+  }
+
+  /**
+   * Slices filtered birthdays for the active page based on `items_per_page`.
+   * Clamps `_currentPage` to valid bounds when the filtered item count shrinks.
+   * @param {Array<object>} items - Filtered birthday entries.
+   * @returns {{ paginated: Array<object>, totalPages: number, totalCount: number, itemsPerPage: number }}
+   */
+  _paginateBirthdays(items) {
+    const totalCount = items.length;
+    const itemsPerPage = Number(this._config.items_per_page);
+    let paginated = items;
+    let totalPages = 1;
+
+    if (Number.isFinite(itemsPerPage) && itemsPerPage > 0) {
+      totalPages = Math.max(1, Math.ceil(totalCount / itemsPerPage));
+      if (this._currentPage > totalPages) {
+        this._currentPage = Math.max(1, totalPages);
+      }
+      if (this._currentPage < 1) {
+        this._currentPage = 1;
+      }
+      const startIndex = (this._currentPage - 1) * itemsPerPage;
+      paginated = items.slice(startIndex, startIndex + itemsPerPage);
+    }
+
+    return { paginated, totalPages, totalCount, itemsPerPage };
   }
 
   _getStyles(
@@ -624,6 +668,17 @@ class BirthdaysCard extends HTMLElement {
           font-size: 2.5rem;
           opacity: 0.6;
         }
+        .pagination {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          margin-top: 15px;
+        }
+        .pagination-info {
+          font-size: 14px;
+          color: var(--secondary-text-color);
+          font-weight: 500;
+        }
       </style>
     `;
   }
@@ -660,6 +715,7 @@ class BirthdaysCard extends HTMLElement {
     );
     const headerIconState = hasToday ? 'is-today' : (hasUpcoming ? 'is-upcoming' : '');
     const filtered = this._filterBirthdays();
+    const { paginated, totalPages, totalCount, itemsPerPage } = this._paginateBirthdays(filtered);
 
     let html = this._getStyles(
       colorToday,
@@ -715,13 +771,22 @@ class BirthdaysCard extends HTMLElement {
 
         <!-- Birthday List -->
         <div class="birthday-list">
-          ${filtered.length === 0 ? `
+          ${paginated.length === 0 ? `
             <div class="empty-state">
               <div class="empty-icon">🎈</div>
               <div>${this._getEmptyMessage()}</div>
             </div>
-          ` : filtered.map(b => this._renderBirthdayItem(b)).join('')}
+          ` : paginated.map(b => this._renderBirthdayItem(b)).join('')}
         </div>
+
+        <!-- Pagination -->
+        ${(Number.isFinite(itemsPerPage) && itemsPerPage > 0 && totalCount > itemsPerPage) ? `
+          <div class="pagination">
+            <ha-button id="btn-prev-page" ${this._currentPage === 1 ? 'disabled' : ''}>${this.localize('prev')}</ha-button>
+            <span class="pagination-info">${this.localize('page')} ${this._currentPage} / ${totalPages}</span>
+            <ha-button id="btn-next-page" ${this._currentPage === totalPages ? 'disabled' : ''}>${this.localize('next')}</ha-button>
+          </div>
+        ` : ''}
 
         <!-- Modals -->
         <birthday-modal id="modal-birthday"></birthday-modal>
@@ -729,7 +794,7 @@ class BirthdaysCard extends HTMLElement {
     `;
 
     this.shadowRoot.innerHTML = html;
-    this._attachEventListeners();
+    this._attachEventListeners(totalPages);
   }
 
   _getEmptyMessage() {
@@ -797,7 +862,11 @@ class BirthdaysCard extends HTMLElement {
     `;
   }
 
-  _attachEventListeners() {
+  /**
+   * Attaches DOM event listeners for card controls, search, pagination, and item actions.
+   * @param {number} totalPages - Total number of pages for pagination bounds.
+   */
+  _attachEventListeners(totalPages = 1) {
     const root = this.shadowRoot;
 
     // Modal events attached directly on the modal element inside shadow DOM
@@ -812,7 +881,10 @@ class BirthdaysCard extends HTMLElement {
     // Search toggle
     root.getElementById('btn-toggle-search')?.addEventListener('click', () => {
       this._searchVisible = !this._searchVisible;
-      if (!this._searchVisible) this._searchTerm = '';
+      if (!this._searchVisible) {
+        this._searchTerm = '';
+        this._currentPage = 1;
+      }
       this._render();
       if (this._searchVisible) {
         root.getElementById('search-input')?.focus();
@@ -824,6 +896,7 @@ class BirthdaysCard extends HTMLElement {
     if (searchInput) {
       searchInput.addEventListener('input', (e) => {
         this._searchTerm = e.target.value;
+        this._currentPage = 1;
         this._render();
         const reInput = root.getElementById('search-input');
         if (reInput) {
@@ -836,6 +909,20 @@ class BirthdaysCard extends HTMLElement {
     // Clear search
     root.getElementById('btn-clear-search')?.addEventListener('click', () => {
       this._searchTerm = '';
+      this._currentPage = 1;
+      this._render();
+    });
+
+    // Pagination controls
+    root.getElementById('btn-prev-page')?.addEventListener('click', () => {
+      if (this._currentPage <= 1) return;
+      this._currentPage = Math.max(1, this._currentPage - 1);
+      this._render();
+    });
+
+    root.getElementById('btn-next-page')?.addEventListener('click', () => {
+      if (this._currentPage >= totalPages) return;
+      this._currentPage = Math.min(totalPages, this._currentPage + 1);
       this._render();
     });
 

@@ -11,7 +11,7 @@
 ## Features
 
 * **Two Lovelace Cards**:
-  * **Birthdays Card (`custom:birthdays-card`)**: List view with live search, dynamic header icon, gift toggle, and add/edit modal.
+  * **Birthdays Card (`custom:birthdays-card`)**: List view with live search, pagination, dynamic header icon, gift toggle, and add/edit modal.
   * **Birthday Timeline Card (`custom:birthdays-timeline-card`)**: Mushroom-style horizontal scrollable timeline with countdown pills, initials circles, and corner status badges.
 * **Powerful `filter_by` Syntax**: Combine tokens using `,` (OR), `+` (AND), `!` (exclude), and `days[N]` day ranges (e.g. `days[14], !gift` or `days[30] + vip`).
 * **Calendar & Sensors**: Exposes an all-day calendar entity (`calendar.birthdays`) and three sensor entities for totals, upcoming birthdays, and today's birthdays.
@@ -54,6 +54,7 @@ Displays birthdays in a structured vertical list with search, gift status toggli
 type: custom:birthdays-card
 title: "Geburtstage"
 filter_by: "today, upcoming"
+items_per_page: 10
 show_add: true
 show_search: true
 show_edit: true
@@ -65,6 +66,7 @@ show_edit: true
 | :--- | :--- | :--- | :--- |
 | `title` | `string` | Localized `"Birthdays"` / `"Geburtstage"` | Card header title. |
 | `filter_by` | `string` | `"today, upcoming"` | Filter expression (see [Filter Syntax](#filter-syntax-filter_by)). |
+| `items_per_page` | `number` | `10` | Number of birthdays displayed per page (`0` disables pagination). |
 | `show_add` | `boolean` | `true` | Shows the `+` icon button in the top right header. |
 | `show_search` | `boolean` | `true` | Shows the magnifying glass button to toggle live search (name, date, month, age, notes). |
 | `show_edit` | `boolean` | `true` | Shows the pencil edit button on each entry (delete is inside the edit dialog). |
