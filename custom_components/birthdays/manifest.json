@@ -1,6 +1,9 @@
 {
   "domain": "birthdays",
   "name": "Birthdays",
+  "categories": [
+    "helpers"
+  ],
   "codeowners": [
     "@patrickvonwiegen"
   ],
@@ -12,8 +15,5 @@
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/patrickvonwiegen/Birthdays/issues",
   "requirements": [],
-  "version": "1.0.0",
-  "categories": [
-    "helpers"
-  ]
+  "version": "1.0.0"
 }
