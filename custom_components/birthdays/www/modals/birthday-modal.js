@@ -384,6 +384,7 @@ class BirthdayModal extends HTMLElement {
           width: calc(100% - 32px);
           max-width: 500px;
           max-height: 85vh;
+          overflow-x: hidden;
           overflow-y: auto;
           box-shadow: 0px 8px 24px rgba(0, 0, 0, 0.35);
           box-sizing: border-box;
@@ -427,23 +428,34 @@ class BirthdayModal extends HTMLElement {
           color: var(--primary-text-color, #212121);
         }
         .form-row {
-          display: flex;
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
           gap: 10px;
           width: 100%;
-        }
-        .form-row > * {
-          flex: 1;
+          box-sizing: border-box;
         }
         .date-row {
           display: grid;
-          grid-template-columns: 0.9fr 1.8fr 1.2fr;
+          grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.8fr) minmax(0, 1.2fr);
           gap: 10px;
           align-items: start;
           width: 100%;
+          box-sizing: border-box;
+        }
+        .form-row > *,
+        .date-row > * {
+          min-width: 0;
+          width: 100%;
+          max-width: 100%;
+          box-sizing: border-box;
         }
         ha-input {
           width: 100%;
+          min-width: 0;
+          max-width: 100%;
           display: block;
+          box-sizing: border-box;
+          overflow-x: clip;
           white-space: nowrap;
         }
         .select-container {
