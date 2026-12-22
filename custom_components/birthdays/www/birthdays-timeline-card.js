@@ -258,11 +258,14 @@ class BirthdaysTimelineCard extends HTMLElement {
   /**
    * Build the localized summary subtext for today's and upcoming birthdays.
    * @param {Array<object>} items - Filtered birthday entries shown in the timeline.
+   * @param {number} upcomingLimit - Configured day threshold for upcoming birthdays.
    * @returns {string} Localized summary text.
    */
-  _buildSubtext(items) {
+  _buildSubtext(items, upcomingLimit = 30) {
     const todayItems = items.filter((b) => Boolean(b.is_today));
-    const upcomingItems = items.filter((b) => !b.is_today && b.days_until > 0);
+    const upcomingItems = items.filter(
+      (b) => !b.is_today && b.days_until > 0 && b.days_until <= upcomingLimit
+    );
     const todayCount = todayItems.length;
     const upcomingCount = upcomingItems.length;
 
@@ -271,7 +274,7 @@ class BirthdaysTimelineCard extends HTMLElement {
     }
     if (todayCount === 0) {
       return upcomingCount === 1
-        ? this.localize('timeline_subtext_upcoming_one')
+        ? this.localize('timeline_subtext_upcoming_one', { name: upcomingItems[0].name })
         : this.localize('timeline_subtext_upcoming_many', { count: upcomingCount });
     }
     if (todayCount === 1) {
@@ -710,7 +713,7 @@ class BirthdaysTimelineCard extends HTMLElement {
     const transparencyToday = this._settings?.[`transparency_today_${themeSuffix}`] ?? 8;
     const transparencyUpcoming = this._settings?.[`transparency_upcoming_${themeSuffix}`] ?? 8;
     const transparencyNormal = this._settings?.[`transparency_normal_${themeSuffix}`] ?? 5;
-    const highlightLimit = this._settings?.upcoming_days || 30;
+    const highlightLimit = this._settings?.upcoming_days ?? 30;
 
     const items = this._filterBirthdays();
     const hasToday = items.some((b) => Boolean(b.is_today));
@@ -718,7 +721,7 @@ class BirthdaysTimelineCard extends HTMLElement {
       (b) => !b.is_today && b.days_until > 0 && b.days_until <= highlightLimit
     );
     const headerIconState = hasToday ? 'is-today' : (hasUpcoming ? 'is-upcoming' : '');
-    const subtext = this._buildSubtext(items);
+    const subtext = this._buildSubtext(items, highlightLimit);
     const expandLabel = this.localize(isExpanded ? 'timeline_collapse' : 'timeline_expand');
 
     let html = this._getStyles(

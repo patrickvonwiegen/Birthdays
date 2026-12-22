@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.1.1]
+### 🐛 Bug Fixes
+- **Timeline Card Upcoming Subtext:** Restricted the upcoming birthdays count in the `birthdays-timeline-card` header subtext to entries within the configured `upcoming_days` threshold.
+- **Birthday Modal Mobile Layout:** Fixed the create/edit modal (`birthday-modal`) on narrow mobile screens so the first and last name inputs split cleanly 50:50 without overflowing the visible modal area.
+
 ## [1.1.0]
 ### 🚀 New Features
 - **Birthdays Card Pagination:** Added pagination and a configurable `items_per_page` option (default `10`, `0` to disable) to `birthdays-card` and its visual editor.
